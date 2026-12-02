@@ -3093,7 +3093,9 @@ class App {
   switchView(view) {
     if (this.ivSprintState && this.ivSprintState.timer) { clearInterval(this.ivSprintState.timer); this.ivSprintState = null; }
     if (this.wbSprint && this.wbSprint.active) { clearInterval(this.wbSprint.timer); this.wbSprint = null; }
+    const __viewChanged = this.currentView !== view;
     this.currentView = view;
+    if (__viewChanged) { try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) {} }
     document.querySelectorAll('.nav-link').forEach(b => b.classList.toggle('active', b.dataset.view === view));
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${view}`));
     document.getElementById('sidebar').classList.remove('open');
