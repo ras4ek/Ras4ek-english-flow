@@ -6052,7 +6052,7 @@ body.kb .ai-dock{bottom:10px}
 function go(v){try{window.__app.switchView(v)}catch(e){}}
 function build(){var nl=document.querySelector('.nav-links');if(!nl)return false;if(document.getElementById('pinBar'))return true;var by={};nl.querySelectorAll('.nav-link').forEach(function(b){by[b.dataset.view]=b});if(!by.tutor)return false;
 var c1=document.createElement('div');c1.className='nav-cap';c1.textContent='Главное';var c2=document.createElement('div');c2.className='nav-cap';c2.textContent='Все разделы';
-var f=PIN.map(function(p){return by[p[0]]}).filter(Boolean);nl.prepend(c2);f.slice().reverse().forEach(function(b){nl.prepend(b)});nl.prepend(c1);
+var f=PIN.map(function(p){var l=by[p[0]];return l&&(l.closest('.flow-nav-row')||l)}).filter(Boolean);nl.prepend(c2);f.slice().reverse().forEach(function(b){nl.prepend(b)});nl.prepend(c1);
 var bar=document.createElement('nav');bar.id='pinBar';bar.setAttribute('aria-label','Главные разделы');
 bar.innerHTML=PIN.map(function(p){return '<button type="button" data-pv="'+p[0]+'"><svg class="nav-svg"><use href="#i-'+p[1]+'"/></svg><span>'+p[2]+'</span></button>'}).join('');
 document.body.appendChild(bar);bar.addEventListener('click',function(e){var b=e.target.closest('button');if(b)go(b.dataset.pv)});
