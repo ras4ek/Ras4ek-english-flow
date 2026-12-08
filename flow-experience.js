@@ -10,7 +10,10 @@
     bubbles: ['Пузырьки', '#e2edff', '#d6c2fa', '#20204e', '#26143d', '#9e82e8', 'bubbles']
   };
 
+  const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
   function paint(ctx, key, width, height, time) {
+    if (!own(scenes, key)) key = 'lagoon';
     const [, , , , , tint, kind] = scenes[key];
     const t = time / 1000;
     ctx.clearRect(0, 0, width, height);
@@ -52,9 +55,14 @@
           ctx.ellipse(x, y, r * 1.5, r * .55, p + t * .4, 0, Math.PI * 2);
           ctx.fill();
         } else if (kind === 'lanterns') {
-          ctx.shadowColor = tint;
-          ctx.shadowBlur = 16;
-          ctx.roundRect(x, y, r * 1.25, r * 1.55, 3);
+          // Glow without shadowBlur: that is very slow on old phones.
+          ctx.arc(x + r * .6, y + r * .75, r * 1.9, 0, Math.PI * 2);
+          ctx.globalAlpha *= .35;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.globalAlpha = .24 + i % 4 * .12;
+          if (ctx.roundRect) ctx.roundRect(x, y, r * 1.25, r * 1.55, 3);
+          else ctx.rect(x, y, r * 1.25, r * 1.55);
           ctx.fill();
         } else {
           ctx.arc(x, y, r * 1.7, 0, Math.PI * 2);
@@ -72,7 +80,15 @@
     'Фокус': {pink:'Розовый шум', brown:'Коричневый шум'}
   };
 
+  let soundCache = null;
   function makeSound(ctx, kind) {
+    if (soundCache && soundCache.kind === kind && soundCache.ctx === ctx) return soundCache.buffer;
+    const buffer = buildSound(ctx, kind);
+    soundCache = {ctx, kind, buffer};
+    return buffer;
+  }
+
+  function buildSound(ctx, kind) {
     const length = 16, rate = ctx.sampleRate;
     const buffer = ctx.createBuffer(1, rate * length, rate);
     const samples = buffer.getChannelData(0);
@@ -111,7 +127,7 @@
 
   function mountSound(host) {
     const saved = Storage.get('ef_ambience', {}) || {};
-    const valid = Object.values(soundGroups).some(items => Object.hasOwn(items, saved.sound));
+    const valid = Object.values(soundGroups).some(items => own(items, saved.sound));
     const prefs = {
       sound: valid ? saved.sound : 'rain',
       volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(100, saved.volume)) : 35
@@ -129,7 +145,7 @@
     select.value = prefs.sound;
     let context, source, gain;
     function stop() {
-      if (source) { source.stop(); source.disconnect(); source = null; }
+      if (source) { try { source.stop(); } catch (e) {} try { source.disconnect(); } catch (e) {} source = null; }
       button.textContent = 'Включить звук';
       button.setAttribute('aria-pressed', 'false');
       status.textContent = '';
@@ -138,10 +154,11 @@
       button.disabled = true;
       try {
         const Audio = window.AudioContext || window.webkitAudioContext;
-        context ||= new Audio();
+        if (!Audio) throw new Error('no audio');
+        context = context || new Audio();
         await context.resume();
         stop();
-        gain ||= context.createGain();
+        gain = gain || context.createGain();
         gain.disconnect();
         gain.connect(context.destination);
         gain.gain.value = prefs.volume / 100 * .55;
@@ -224,7 +241,7 @@
       let has = false;
       for (const {row, link} of rows.values()) {
         row.hidden = !title(link).toLocaleLowerCase().includes(query);
-        has ||= !row.hidden;
+        has = has || !row.hidden;
       }
       empty.hidden = has;
     }
@@ -266,7 +283,6 @@
       original(view);
       const heading = document.querySelector('.view.active .section-title');
       if (heading) heading.tabIndex = -1;
-      window.scrollTo(0, 0);
       refresh();
     };
     search.oninput = filter;
@@ -318,20 +334,21 @@
     }
     const rule = grammar.find(([pattern]) => pattern.test(q));
     if (rule) return rule[1] + '\n\nЕщё примеры и упражнения: [[open:grammar]]';
-    const corrections = [[/\b(he|she|it) go\b/i, '$1 goes', 'после he/she/it в Present Simple добавляем -es'],
+    const afterHelper = /\b(?:do|does|did|don'?t|doesn'?t|didn'?t|can|could|will|would|should|must|may|might|to|let)\s+(?:he|she|it)\s+(?:go|have)\b/i;
+    const corrections = [[/\b(he|she|it) go\b/i, '$1 goes', 'после he/she/it в Present Simple добавляем -es', afterHelper],
       [/\bgoed\b/i, 'went', 'у глагола go неправильная форма прошедшего времени'],
       [/\b(did(?: not|n.t)?) went\b/i, '$1 go', 'после did берём начальную форму'],
       [/\bi am agree\b/i, 'I agree', 'agree — самостоятельный глагол'],
-      [/\b(he|she|it) have\b/i, '$1 has', 'с he/she/it используется has']];
+      [/\b(he|she|it) have\b/i, '$1 has', 'с he/she/it используется has', afterHelper]];
     const original = question.replace(/^(исправь|проверь|correct)\s*:?\s*/i, '');
-    const fix = corrections.find(([pattern]) => pattern.test(original));
+    const fix = corrections.find(([pattern, , , skip]) => pattern.test(original) && !(skip && skip.test(original)));
     if (fix) {
       const [pattern, change, reason] = fix;
       const prompt = state.dialogue?.shift();
       return original.replace(pattern, change) + ' — ' + reason + '.' + (prompt ? '\n\n' + prompt : '');
     }
     const query = q.replace(/^(как сказать|как будет|переведи|перевод)\s*[:–-]?\s*/i, '').replace(/^[«"' ]+|[»"'?!. ]+$/g, '');
-    if (Object.hasOwn(phrases, query)) return phrases[query];
+    if (own(phrases, query)) return phrases[query];
     const results = dictionary(query);
     if (results) return results;
     if (state.dialogue && /[a-z]/i.test(q) && !/[а-яё]/i.test(q)) {

@@ -20,9 +20,11 @@
 .flow-nav-row .nav-link:hover { transform: none; }
 .flow-nav-empty { color: var(--text-secondary); text-align: center; padding: 15px 5px; }
 .nav-links.more { mask-image: none; -webkit-mask-image: none; }
-body .sidebar, body .mobile-header {
-  background: color-mix(in srgb, var(--surface) var(--flow-panel, 87%), transparent) !important;
-}
+body .mobile-header { background: var(--surface) !important; }
+body .mobile-header { background: color-mix(in srgb, var(--surface) 95%, transparent) !important; }
+/* The side menu must stay readable: it never follows the glass-transparency slider. */
+body .sidebar { background: var(--surface) !important; }
+body .sidebar { background: color-mix(in srgb, var(--surface) 97%, transparent) !important; }
 body #view-dashboard .flow-home {
   display: grid; grid-template-columns: 1fr auto; align-items: end;
   text-align: left; gap: 22px; padding: clamp(20px, 4vw, 36px); margin-top: 0;
@@ -56,6 +58,7 @@ body #view-dashboard .flow-home {
   .flow-home .flow-actions { width: 100%; }
   .flow-home .flow-actions button { flex: 1; }
   .flow-nav-row .nav-link { min-height: 44px; }
+  #flowLookDialog { max-height: 88vh !important; }
   #flowLookDialog { max-height: 88dvh !important; }
 }
 @media (prefers-reduced-motion: reduce) {
