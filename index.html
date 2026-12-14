@@ -820,6 +820,8 @@ img,svg,video{max-width:100%}
 
 <svg width="0" height="0" style="position:absolute">
   <defs>
+    <!-- Motion blur for the swipe game: #mbh filter, #mbhg blur updated live from JS -->
+    <filter id="mbh" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur id="mbhg" stdDeviation="0 0"/></filter>
     <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" style="stop-color:#2563eb;stop-opacity:1" />
       <stop offset="100%" style="stop-color:#10b981;stop-opacity:1" />
@@ -5401,7 +5403,7 @@ button:active,.xo:active{transform:scale(.96)}
 .xi{width:100%;padding:12px;border-radius:var(--radius-sm);border:2px solid var(--border);background:var(--bg);color:var(--text);font-size:1.05rem;margin:6px 0;user-select:text;-webkit-user-select:text}
 .xg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #bkTabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}#bkTabs button{white-space:nowrap}
-.lite .sidebar,.lite .modal-overlay{backdrop-filter:none!important}
+.lite .modal-overlay{backdrop-filter:none!important}/* lite keeps the cheap sidebar chrome blur — only the fullscreen overlay blur is cut */
 #bgfx i{display:block!important;opacity:.24;animation-duration:var(--flow-glow,85s)!important}
 #bgfx i:nth-of-type(1){background:radial-gradient(circle,var(--b1),transparent 65%)!important}
 #bgfx i:nth-of-type(2){background:radial-gradient(circle,var(--b2),transparent 65%)!important}
@@ -5451,7 +5453,7 @@ const SC={sakura:{n:'Сакура',l:['#fff4ee','#efdefa'],d:['#23152e','#1c1428
 const COL=['#2563eb','#7c3aed','#db2777','#ea580c','#16a34a','#0891b2','#e11d48','#ca8a04'];
 let L=Object.assign({bg:'sakura',anim:!matchMedia('(prefers-reduced-motion:reduce)').matches,acc:null,q:'auto',sp:.6,bl:false,fs:100,hp:true,mb:0,panel:87},Storage.get('ef_look',{}));
 const reducedMotion=matchMedia('(prefers-reduced-motion:reduce)');
-const cv=$('#bgc'),cx=cv.getContext('2d');let W,H,P=[],raf=0,tl=0,lite=L.q==='eco'||(L.q==='auto'&&(navigator.deviceMemory<=2||navigator.hardwareConcurrency<=2)),spr,mo,pet,cl,sh=null;
+const cv=$('#bgc'),cx=cv.getContext('2d');let W,H,P=[],raf=0,tl=0,lite=L.q==='eco'||(L.q==='auto'&&(navigator.deviceMemory<=1||navigator.hardwareConcurrency<=2)),spr,mo,pet,cl,sh=null;
 const sprite=c=>{const s=document.createElement('canvas');s.width=s.height=32;const g=s.getContext('2d'),r=g.createRadialGradient(16,16,0,16,16,16);r.addColorStop(0,c);r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,32,32);return s};
 const petal=()=>{const s=document.createElement('canvas');s.width=s.height=48;const g=s.getContext('2d');g.translate(24,24);const r=g.createRadialGradient(-4,-4,2,0,0,20);r.addColorStop(0,'#fff5f9');r.addColorStop(.6,'#ffb7d0');r.addColorStop(1,'#f472b6');g.fillStyle=r;g.beginPath();g.moveTo(0,-18);g.bezierCurveTo(16,-18,18,6,0,18);g.bezierCurveTo(-18,6,-16,-18,0,-18);g.fill();return s};
 const cloud=()=>{const s=document.createElement('canvas');s.width=256;s.height=96;const g=s.getContext('2d');[[60,60,40],[110,44,48],[160,52,44],[205,64,34],[130,66,50]].forEach(([x,y,r])=>{const q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,'rgba(255,255,255,.9)');q.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=q;g.beginPath();g.arc(x,y,r,0,6.283);g.fill()});return s};
@@ -5608,8 +5610,8 @@ memory(el,e,pool,nx,mk){const p=shuf(pool).slice(0,6),t=shuf(p.flatMap(x=>[{x,t:
   const ca=t[a.dataset.i];if(ca.x===c.x){[a,b].forEach(z=>{z.classList.remove('on');z.classList.add('ok')});say(c.x.k);mk(c.x,1);a=null;if(!--left){tip('Все пары найдены!');setTimeout(nx,900)}}else{lock=1;const o=a;a=null;setTimeout(()=>{[o,b].forEach(z=>{z.classList.remove('on');z.textContent='?'});lock=0},750)}})},
 swipe(el,e,pool,nx,mk){el.innerHTML=`<div class="xc" id="sw" style="touch-action:pan-y;cursor:grab;min-height:170px"><h3>${esc(e.k)}</h3><small>${e.t||''}</small><small id="swr" hidden><b>${esc(e.ru)}</b></small><small>Тап — перевод. Вправо — знаю, влево — учу</small></div>`;const c=$('#sw');let x0=0,dx=0,dn=0;
  c.onpointerdown=ev=>{dn=1;x0=ev.clientX;c.setPointerCapture(ev.pointerId);c.style.transition='none'};
- c.onpointermove=ev=>{if(!dn)return;dx=ev.clientX-x0;const vx=Math.abs(ev.movementX||0);c.style.filter=vx>3?'url(#mbh)':'';document.getElementById('mbhg').setAttribute('stdDeviation',Math.min(vx/3,7)+' 0');c.style.transform=`translateX(${dx}px) rotate(${dx/18}deg)`;c.style.background=dx>0?'var(--success-light)':'var(--danger-light)'};
- c.onpointerup=()=>{dn=0;c.style.transition='transform .35s cubic-bezier(.22,1,.36,1),opacity .35s';if(Math.abs(dx)>90){c.style.transform=`translateX(${dx*5}px) rotate(${dx/5}deg)`;c.style.opacity=0;c.style.filter='url(#mbh)';document.getElementById('mbhg').setAttribute('stdDeviation','7 0');mk(e,dx>0);say(e.k);setTimeout(nx,300)}else{c.style.filter='';if(Math.abs(dx)<4){$('#swr').hidden=false;say(e.k)}c.style.transform='';c.style.background=''}dx=0}},
+ c.onpointermove=ev=>{if(!dn)return;dx=ev.clientX-x0;const vx=Math.abs(ev.movementX||0);c.style.filter=vx>3?'url(#mbh)':'';document.getElementById('mbhg')?.setAttribute('stdDeviation',Math.min(vx/3,7)+' 0');c.style.transform=`translateX(${dx}px) rotate(${dx/18}deg)`;c.style.background=dx>0?'var(--success-light)':'var(--danger-light)'};
+ c.onpointerup=()=>{dn=0;c.style.transition='transform .35s cubic-bezier(.22,1,.36,1),opacity .35s';if(Math.abs(dx)>90){c.style.transform=`translateX(${dx*5}px) rotate(${dx/5}deg)`;c.style.opacity=0;c.style.filter='url(#mbh)';document.getElementById('mbhg')?.setAttribute('stdDeviation','7 0');mk(e,dx>0);say(e.k);setTimeout(nx,300)}else{c.style.filter='';if(Math.abs(dx)<4){$('#swr').hidden=false;say(e.k)}c.style.transform='';c.style.background=''}dx=0}},
 tf(el,e,pool,nx,mk){const ok=Math.random()<.5,ru=ok?e.ru:rnd(pool.filter(x=>x!==e)).ru;el.innerHTML=`<div class="xc"><h3>${esc(e.k)}</h3><small>${esc(ru.split(',')[0])}</small></div><div class="xg"><button class="xo">Неверно</button><button class="xo">Верно</button></div>`;
  el.querySelectorAll('.xo').forEach((b,i)=>b.onclick=()=>{const g=(i===1)===ok;el.querySelectorAll('.xo').forEach(x=>x.disabled=true);b.classList.add(g?'ok':'no');if(!g)el.querySelectorAll('.xo')[ok?1:0].classList.add('ok');mk(e,g);say(e.k);setTimeout(nx,900)})},
 gaps(el,e,pool,nx,mk){const m=[...e.k].map((c,i)=>/[a-z]/i.test(c)&&i%2===1?'_':c).join(' ');typeQ(el,`<small>${esc(e.ru)}</small><h3 style="letter-spacing:2px">${esc(m)}</h3>`,e.k,e,nx,mk)},
@@ -7002,7 +7004,14 @@ body.lite .xc,body.lite .stat-card,body.lite .word-item{box-shadow:inset 0 1px 0
 .view.active>*{animation:none!important}
 @keyframes lgIn{from{opacity:.001}to{opacity:1}}
 .path-step,.qa-tile,.pos-card,.formula-card,.word-item,.phrase-card,.achieve-card,.g-exercise,.review-item{animation-duration:.25s!important;animation-delay:0s!important}
-@media(max-width:768px){body .sidebar,body .mobile-header{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background-color:color-mix(in srgb,var(--surface) calc(var(--glass) + 9%),transparent)}}
+/* mobile: keep the glass — cheap blur only on the two visible chrome layers,
+   translucency from the shared --glass slider; cards stay blur-free for battery */
+@media(max-width:768px){
+  body .sidebar,body .mobile-header{
+    backdrop-filter:blur(12px) saturate(1.4);
+    -webkit-backdrop-filter:blur(12px) saturate(1.4);
+    background-color:color-mix(in srgb,var(--surface) calc(var(--glass) + 4%),transparent)}
+}
 body.lite .ai-orb svg,body.lite .ai-orb .geye,body.lite .ai-orb .gline{filter:none!important}
 .mobile-header{transform:translateZ(0)}
 /* ===== единый стиль: игры и ИИ-чат ===== */

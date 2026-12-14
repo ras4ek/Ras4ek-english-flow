@@ -67,19 +67,24 @@ body #view-dashboard .flow-home {
 /* ===== Ambient soundscapes (sidebar, below the nav list) ===== */
 .ef-ambient { position: relative; padding: 10px 14px 6px; border-top: 1px solid var(--border); }
 .ef-ambient-btn {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  padding: 11px 14px; border-radius: var(--radius-sm, 16px); cursor: pointer;
-  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 12px 14px; border-radius: var(--radius-sm, 16px); cursor: pointer;
+  border: none; background: transparent; color: var(--text-secondary);
   font: inherit; font-weight: 600; font-size: .88rem;
-  transition: background .25s ease, border-color .25s ease, box-shadow .25s ease;
+  transition: var(--transition, background-color .3s ease, color .3s ease);
 }
-.ef-ambient-btn:hover { border-color: var(--accent); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 22%, transparent); }
-.ef-ambient-btn[aria-expanded="true"] { background: var(--accent-light); border-color: var(--accent); color: var(--accent); }
+/* Matches .nav-link: same idle color, same hover (surface-hover + slide), same font.
+   Expanded state borrows the active-view accent, minus the border-left. */
+.ef-ambient-btn:hover { background: var(--surface-hover); color: var(--text); transform: translateX(4px); }
+.ef-ambient-btn[aria-expanded="true"] { background: var(--accent-light); color: var(--accent); }
 .ef-ambient-panel {
   position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 95;
   width: min(320px, calc(100vw - 32px));
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 18px);
-  box-shadow: 0 18px 45px rgba(15, 23, 42, .16), 0 4px 14px rgba(15, 23, 42, .08);
+  background: color-mix(in srgb, var(--surface) calc(var(--glass, 87%) + 6%), transparent);
+  backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  border: 1px solid color-mix(in srgb, var(--gh, rgba(255,255,255,.6)) 70%, var(--border));
+  border-radius: var(--radius, 18px);
+  box-shadow: 0 18px 45px rgba(15, 23, 42, .16), 0 4px 14px rgba(15, 23, 42, .08), inset 0 1px 0 var(--gh, rgba(255,255,255,.6));
   padding: 16px; text-align: left;
   transform-origin: bottom left; animation: ef-ambient-in .22s ease;
 }
@@ -97,7 +102,8 @@ body #view-dashboard .flow-home {
 .flow-sound-volume { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .88rem; font-weight: 600; color: var(--text); flex: 1; min-width: 140px; }
 .flow-sound-volume input { flex: 1; min-width: 90px; accent-color: var(--accent); }
 @media (max-width: 768px) {
-  .ef-ambient-btn { padding: 11px 14px; }
+  /* matches .nav-link mobile sizing */
+  .ef-ambient-btn { padding: 8px 12px; font-size: .86rem; margin-bottom: 2px; }
   .ef-ambient-panel { position: fixed; top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; z-index: 120; }
 }
 @media (prefers-reduced-motion: reduce) {
