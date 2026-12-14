@@ -1,11 +1,16 @@
-const CACHE = 'ef-v2';
+const CACHE = 'ef-v3';
 const ASSETS = ['./', 'index.html', 'flow-experience.css', 'flow-experience.js', 'manifest.json', 'icon-192.png', 'icon.png'];
 const allowed = new Set(ASSETS.map(path => new URL(path, self.registration.scope).href));
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.delete('ef-v1').then(() => self.clients.claim()));
+  // Drop every previous cache version so devices never serve a stale page.
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 self.addEventListener('fetch', event => {
   const req = event.request;
