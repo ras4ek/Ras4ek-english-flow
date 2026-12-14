@@ -372,15 +372,122 @@
     [/conditionals?|условн/i, 'Первый тип: If + Present Simple, затем will + глагол. If it rains, we’ll stay home. Возможное условие в будущем.'],
     [/артикл|articles?/i, 'A/an — один неспецифичный предмет (a book, an apple). The — предмет, который собеседник уже может определить (the book on my desk).']
   ];
+  /* ---- Живой разговорный слой без ИИ ---- */
+  const rnd=a=>a[Math.floor(Math.random()*a.length)];
+  // Память диалога: не повторять недавние формулировки одной ветки.
+  function fresh(state,key,variants){
+    const used=state.used||(state.used={});
+    const seen=used[key]||(used[key]=[]);
+    const rest=variants.filter(v=>!seen.includes(v));
+    const pick=rest.length?rnd(rest):rnd(variants);
+    seen.push(pick); if(seen.length>Math.max(1,variants.length-1)) seen.shift();
+    return pick;
+  }
+  const OFFENSE_RE=/(дурак|идиот|дебил|кретин|туп(ой|ая|ое|ица|ые)|лох\b|урод|чмо|задрот|бесполезн|мраз|гнид|говн|оприл|хуй|хуе|бля|пизд|[её]б[ааи]|сук[аи]\b|на[хх]ер|fuck|shit\b|bitch|bastard|idiot|stupid|dumb|moron|loser|useless|trash)/i;
+  const OFFENSE=[
+    'Стоп. Я здесь, чтобы помогать с английским, а не терпеть грубость. Извинишься — продолжим.',
+    'Так со мной не разговаривают. Готов заниматься дальше, но сначала извини.',
+    'Грубость я не принимаю. Напиши «извини» — и вернёмся к практике.'
+  ];
+  const WHO=[
+    'Я Флоу — репетитор EnglishFlow. Живу прямо в браузере: подсказываю слова, объясняю грамматику и разговариваю с тобой даже без интернета. Чем займёмся?',
+    'Меня зовут Флоу, я встроенный репетитор сайта. Умею проверять фразы, рассказывать грамматику и вести диалог. Потренируемся?'
+  ];
+  const CANDO=[
+    'Без интернета я умею: перевод («как сказать спасибо»), грамматику («объясни Present Perfect»), исправления («исправь: I goed») и разговор («давай поговорим»). С чего начнём?',
+    'Спроси перевод, попроси объяснить время или напиши фразу с ошибкой — разберу. Для свободной болтовни напиши «давай поговорим». А ещё словарь живёт в разделе [[open:list]].'
+  ];
+  const DOING=[
+    'Жду тебя на связи: перебираю словарные карточки и придумываю вопросы для практики. А ты чем занят? Ответь по-английски, если хочешь.',
+    'Сижу тихо и репетирую фразы. Расскажи лучше, как прошёл твой день — по-английски.',
+    'У меня всё спокойно. Как сам(а)? И расскажи, что сегодня было интересного — попробуй по-английски.'
+  ];
+  const HELLO=[
+    'Привет! Рада тебя видеть. Хочешь перевод, грамматику или поболтаем по-английски? Напиши «давай поговорим».',
+    'Привет-привет! Начнём с разминки: скажи по-английски, какое у тебя настроение.',
+    'И тебе привет! Могу задать вопрос для практики: What did you do today?'
+  ];
+  const THANKS=[
+    'Всегда пожалуйста! Продолжим?',
+    'Обращайся — для этого я и здесь. Кстати, «you’re welcome» — самый частый ответ на спасибо.',
+    'Пожалуйста! Ещё подсказать что-то?'
+  ];
+  const BYE=[
+    'До связи! Возвращайся — слова подождут, но лучше повторить их сегодня: [[open:review]].',
+    'Пока! Заходи завтра: пять минут практики в день работают лучше часа раз в неделю.'
+  ];
+  const EMOTIONS=[
+    [/(устал|грустн|плох(ое|ая)? настроение|тяжел|скучн|одинок|sad|tired|exhaust|depress|upset|lonely)/i, [
+      'Бывает. Силком учиться не надо, но одно крошечное упражнение поднимает настроение: назови по-английски три предмета вокруг тебя.',
+      'Сочувствую. Давай без нагрузки: напиши по-английски, что ты сегодня ел(а). Просто и полезно.'
+    ]],
+    [/(рад\b|счастл|круто|класс|отлично|получилось|ура|happy|great|awesome|amazing|excited)/i, [
+      'Здорово! На эмоциях слова запоминаются лучше всего: расскажи, что случилось, по-английски.',
+      'Отличное настроение — используем его! Опиши свой день двумя английскими предложениями.'
+    ]]
+  ];
+  const TOPICS=[
+    [/(погод|дожд|снег|жар[ае]|холод|ветер|weather|rain|snow|sunny|cloudy)/i, [
+      'Погода — тема, с которой носители начинают разговор чаще всего. «It’s pouring outside» — льёт как из ведра. А какая погода у тебя сейчас? Ответь по-английски.',
+      'Кстати: «What’s the weather like?» — так спрашивают о погоде. Посмотри в окно и опиши её одним английским предложением.'
+    ]],
+    [/(еда|кушал|голод|кофе|чай|завтрак|обед|ужин|food|hungry|coffee|tea|breakfast|lunch|dinner)/i, [
+      'Вкусная тема! «I’m starving» — «умираю от голода». Что ты обычно ешь на завтрак? Ответь по-английски.',
+      'Еда — самый благодарный источник словарного запаса. Какое блюдо ты мог(ла) бы есть каждый день? Попробуй по-английски.'
+    ]],
+    [/(фильм|сериал|кино|музык|песн|movie|film|series|music|song)/i, [
+      'Сериалы — лучший бесплатный тренажёр языка. «I binge-watched the whole season» — пересмотрел весь сезон. Что смотришь или слушаешь сейчас? Ответь по-английски.',
+      'Музыка и кино приучают ухо к живой речи. Назови любимый фильм или группу — по-английски, конечно.'
+    ]],
+    [/(работ|учеб|школ|универ|экзамен|job|work|study|school|university|exam)/i, [
+      'Работа и учёба — темы №1 на собеседованиях. «I work as a …» — я работаю кем-то. Кем ты работаешь или учишься? Напиши по-английски.',
+      'Про работу спрашивают даже на IELTS Part 1. Попробуй ответить на «What do you do for a living?» двумя предложениями.'
+    ]],
+    [/(выходн|суббот|воскрес|weekend)/i, [
+      '«How was your weekend?» — этот вопрос задаст любой носитель. Расскажи о своих выходных по-английски.',
+      'Weekend — идеальная тренировка прошедшего времени. Что ты делал(а) в прошлые выходные? По-английски.'
+    ]],
+    [/(спорт|футбол|зал|бег\b|трениров|sport|football|gym|training)/i, [
+      'Спорт и язык держатся на регулярности. «I work out twice a week» — тренируюсь дважды в неделю. А ты? Ответь по-английски.'
+    ]],
+    [/(путешеств|поездк|отпуск|travel|trip|vacation|holiday)/i, [
+      '«Have you ever been abroad?» — был(а) ли ты за границей? Расскажи о самой запомнившейся поездке по-английски.'
+    ]],
+    [/(\bкот\b|кошк|собак|питом|cat|dog|\bpet)/i, [
+      '«Do you have any pets?» — есть ли у тебя питомцы? Опиши своего (или того, о котором мечтаешь) по-английски.'
+    ]],
+    [/(игр|game|играл)/i, [
+      'В игры весь мир играет по-английски: «game over», «level up», «player». Во что сейчас играешь? Одно предложение по-английски — и я проверю.'
+    ]]
+  ];
+  const TALK_PROMPTS=['What did you do last weekend?','What kind of music do you like?','Describe your best friend.','What is your favourite food, and why?','Where would you like to travel someday?','What did you watch or read recently?','What makes you happy?'];
+  const IELTS_PROMPTS=['Where do you live?','What do you like about your hometown?','What would you change about it?','Do you work or study?','Why did you choose that job or subject?'];
+  const ACKS=['Хорошо! Добавь деталь или пример, если хочешь.','Понял! А почему именно так?','Отлично. Развей мысль ещё одним предложением.','Принято! И как ты к этому относишься?'];
+  const OFFERS=[
+    'Давай потренируемся без ИИ: спроси перевод («как сказать спасибо»), грамматику («объясни Present Perfect») или напиши «давай поговорим» — поболтаем. Грамматика живёт в разделе [[open:grammar]].',
+    'Я на связи и без интернета: попробуй «исправь: …», «объясни Present Simple» или расскажи, как прошёл день, по-английски — отвечу и поправлю.',
+    'Давай знакомиться: скажи по-английски, чем ты занимаешься по вечерам, — а я поддержу разговор и подскажу слова.',
+    'Могу проверить фразу, объяснить время или поболтать. Для новых слов открой карточки: [[open:flashcards]].'
+  ];
+
   function practice(question, state, dictionary) {
     const q = question.trim().toLowerCase();
     const backToPractice = /^(давай|начн|практик|ielts|разговор)/i.test(q);
     if (backToPractice) {
-      const prompts = /ielts/i.test(q) ?
-        ['Where do you live?', 'What do you like about your hometown?', 'What would you change about it?'] :
-        ['What do you usually do after school or work?', 'What did you do yesterday?', 'What would you like to do next weekend?'];
+      const pool = /ielts/i.test(q) ? IELTS_PROMPTS : TALK_PROMPTS;
+      // Каждый заход начинаем с нового вопроса: перемешиваем список.
+      const prompts = pool.slice();
+      for (let i = prompts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [prompts[i], prompts[j]] = [prompts[j], prompts[i]]; }
       state.dialogue = prompts.slice(1);
       return 'Практика без ИИ. Ответь полным предложением на английском.\n\n' + prompts[0];
+    }
+    // Оскорбления: резкий отпор. Флаг offence включает анимацию злости в EFChat.
+    if (OFFENSE_RE.test(q)) { state.offence = true; return fresh(state, 'offense', OFFENSE); }
+    // Явный запрос перевода — прежде чем принять «спасибо» за вежливость.
+    if (/^(как сказать|как будет|переведи|перевод)/i.test(q)) {
+      const tq = q.replace(/^(как сказать|как будет|переведи|перевод)\s*[:–-]?\s*/i, '').replace(/^[«"' ]+|[»"'?!. ]+$/g, '');
+      if (own(phrases, tq)) return phrases[tq];
+      const dict = dictionary(tq); if (dict) return dict;
     }
     const rule = grammar.find(([pattern]) => pattern.test(q));
     if (rule) return rule[1] + '\n\nЕщё примеры и упражнения: [[open:grammar]]';
@@ -397,18 +504,28 @@
       const prompt = state.dialogue?.shift();
       return original.replace(pattern, change) + ' — ' + reason + '.' + (prompt ? '\n\n' + prompt : '');
     }
+    // Живой разговор: сначала продолжаем активный сценарий.
+    if (state.dialogue && /[a-z]/i.test(q) && !/[а-яё]/i.test(q)) {
+      const next = state.dialogue.shift();
+      if (!next) delete state.dialogue;
+      if (next) return fresh(state, 'ack', ACKS) + '\n\n' + next;
+      return 'Практика завершена. Перечитай ответы вслух и проверь время глаголов. Новая тема — напиши «Давай поговорим».';
+    }
+    // «Кто ты / что умеешь / что делаешь / приветствия»
+    if (/(кто ты|как тебя зовут|ты кто|who are you|тво[её] имя)/i.test(q)) return fresh(state, 'who', WHO);
+    if (/(что ты умеешь|что можешь|чем можешь помочь|что умеешь|what can you do)/i.test(q)) return fresh(state, 'can', CANDO);
+    if (/(что делаешь|чем занят|как дела|как жизнь|как настроение|как ты\b|что нового|how are you)/i.test(q)) return fresh(state, 'mood', DOING);
+    if (/^(привет|здравств|доброе утро|добрый день|добрый вечер|хай|hello|hi\b|hey)/i.test(q)) return fresh(state, 'hi', HELLO);
+    if (/(спасибо|благодар|thank)/i.test(q)) return fresh(state, 'ty', THANKS);
+    if (/^(пока|до свидан|прощай|bye|goodbye|see you)/i.test(q)) return fresh(state, 'bye', BYE);
+    // Эмоции собеседника и светские темы.
+    for (const [pattern, replies] of EMOTIONS) if (pattern.test(q)) return fresh(state, 'emo', replies);
+    for (let ti = 0; ti < TOPICS.length; ti++) if (TOPICS[ti][0].test(q)) return fresh(state, 'topic' + ti, TOPICS[ti][1]);
     const query = q.replace(/^(как сказать|как будет|переведи|перевод)\s*[:–-]?\s*/i, '').replace(/^[«"' ]+|[»"'?!. ]+$/g, '');
     if (own(phrases, query)) return phrases[query];
     const results = dictionary(query);
     if (results) return results;
-    if (state.dialogue && /[a-z]/i.test(q) && !/[а-яё]/i.test(q)) {
-      const next = state.dialogue.shift();
-      if (!next) delete state.dialogue;
-      return (next ? 'Ответ принят. Добавь деталь или пример, если можешь.\n\n' + next :
-        'Практика завершена. Перечитай ответы вслух и проверь время глаголов. Для новой темы напиши «Давай поговорим».');
-    }
-    return 'Встроенная практика умеет искать в словаре, объяснять базовую грамматику и задавать вопросы по сценарию. Попробуй «Объясни Present Perfect» или «Давай поговорим». Для свободного разговора подключи источник ИИ.';
+    return fresh(state, 'offer', OFFERS);
   }
-
   window.EFExperience = {scenes, paint, mountSound, navigation, practice};
 })();
