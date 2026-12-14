@@ -456,13 +456,19 @@
     [/(\bкот\b|кошк|собак|питом|cat|dog|\bpet)/i, [
       '«Do you have any pets?» — есть ли у тебя питомцы? Опиши своего (или того, о котором мечтаешь) по-английски.'
     ]],
+    [/(выуч\w* англ|изуч\w* англ|выучить|с чего начать|как учить|как лучше учить|how (do i |to )?(learn|study|improve)|learn english|become fluent|fluently)/i, [
+      'Короткий честный план: 10 новых слов в день с повтором через день ([[open:review]]), одна грамматическая тема в неделю ([[open:grammar]]) и 5 минут разговора со мной ежедневно. С чего начнём сегодня?',
+      'Лучше всего работает связка: карточки для слов ([[open:flashcards]]), тексты для грамматики ([[open:reading]]) и разговор для смелости — как раз то, что мы делаем. Скажи по-английски, какой навык тебе даётся труднее всего.',
+      'Главный секрет — регулярность: 15 минут каждый день сильнее трёх часов раз в неделю. Начни сегодня: расскажи по-английски, что ты уже пробовал(а), а что нет.'
+    ]],
     [/(игр|game|играл)/i, [
       'В игры весь мир играет по-английски: «game over», «level up», «player». Во что сейчас играешь? Одно предложение по-английски — и я проверю.'
     ]]
   ];
+  const SHORTACK=['Понятно. Расскажи чуть подробнее — почему так?','Хорошо! А если бы было наоборот, что бы изменилось?','Ясно. Давай глубже: с чем это у тебя связано?','Принято. И как часто у тебя так бывает?'];
   const TALK_PROMPTS=['What did you do last weekend?','What kind of music do you like?','Describe your best friend.','What is your favourite food, and why?','Where would you like to travel someday?','What did you watch or read recently?','What makes you happy?'];
   const IELTS_PROMPTS=['Where do you live?','What do you like about your hometown?','What would you change about it?','Do you work or study?','Why did you choose that job or subject?'];
-  const ACKS=['Хорошо! Добавь деталь или пример, если хочешь.','Понял! А почему именно так?','Отлично. Развей мысль ещё одним предложением.','Принято! И как ты к этому относишься?'];
+  const ACKS=['Хорошо! А добавь деталь — почему именно так?','Понял тебя. А как ты к этому относишься?','Отлично! Развей мысль ещё одним предложением.','Принято! А что было самым неожиданным?','Звучит интересно. А раньше было так же?','Супер. Возьми одно слово из своего ответа и скажи его в новом предложении.'];
   const OFFERS=[
     'Давай потренируемся без ИИ: спроси перевод («как сказать спасибо»), грамматику («объясни Present Perfect») или напиши «давай поговорим» — поболтаем. Грамматика живёт в разделе [[open:grammar]].',
     'Я на связи и без интернета: попробуй «исправь: …», «объясни Present Simple» или расскажи, как прошёл день, по-английски — отвечу и поправлю.',
@@ -518,6 +524,8 @@
     if (/^(привет|здравств|доброе утро|добрый день|добрый вечер|хай|hello|hi\b|hey)/i.test(q)) return fresh(state, 'hi', HELLO);
     if (/(спасибо|благодар|thank)/i.test(q)) return fresh(state, 'ty', THANKS);
     if (/^(пока|до свидан|прощай|bye|goodbye|see you)/i.test(q)) return fresh(state, 'bye', BYE);
+    // Короткие ответы (да/нет/ok) — не глотаем, а вытягиваем продолжение.
+    if (/^(да|нет|ага|ну да|ок|окей|хорошо|ладно|maybe|yes|no\b|ok\b|okay|sure|right)\s*[.!]?\s*$/i.test(q)) return fresh(state, 'short', SHORTACK);
     // Эмоции собеседника и светские темы.
     for (const [pattern, replies] of EMOTIONS) if (pattern.test(q)) return fresh(state, 'emo', replies);
     for (let ti = 0; ti < TOPICS.length; ti++) if (TOPICS[ti][0].test(q)) return fresh(state, 'topic' + ti, TOPICS[ti][1]);

@@ -5926,7 +5926,42 @@ window.EFVoice=(function(){
   function speak(text,lang,opts){speakAsync(text,lang,opts)}
   function stop(){token++;try{syn&&syn.cancel()}catch(e){} try{natSrc&&natSrc.stop()}catch(e){}}
   if(syn){load(); try{syn.addEventListener('voiceschanged',load)}catch(e){}}
-  return{speak,speakAsync,stop,pick,score,split,loadNatural,prepareAudio,isNatural:()=>!!nat,setNat:o=>Object.assign(natCfg,o),engine:eng,all:()=>{load();return voices.filter(isEn).sort((a,b)=>score(b,'en-US')-score(a,'en-US'))}};
+  /* ---- Голос Gemini (живой, облачный): один запрос на весь текст, кэш сессии, падение на голос телефона при лимите ---- */
+  const GEM_VOICES=['Kore','Puck','Charon','Aoede'];
+  let gemCache=new Map(),gCtl=null;
+  const gemKey=()=>{try{return String(Storage.get('ef_ai_key','')||'')}catch(e){return ''}};
+  const geminiVoice=()=>{try{return Storage.get('ef_gemini_voice','Kore')||'Kore'}catch(e){return 'Kore'}};
+  const setGeminiVoice=v=>{try{Storage.set('ef_gemini_voice',v)}catch(e){}};
+  // base64 PCM 24 кГц 16-bit mono → Float32 для WebAudio.
+  function b64pcm(b64){
+    const bin=atob(b64), n=bin.length>>1, out=new Float32Array(n);
+    for(let i=0;i<n;i++){ let s=(bin.charCodeAt(2*i+1)<<8)|bin.charCodeAt(2*i); if(s>=32768)s-=65536; out[i]=s/32768 }
+    return out;
+  }
+  function playPcm(f32){ return new Promise((res,rej)=>{ try{
+    if(!natCtx||natCtx.state!=='running')throw new Error('Audio unavailable');
+    const buf=natCtx.createBuffer(1,f32.length,24000); buf.copyToChannel(f32,0);
+    const src=natCtx.createBufferSource(); src.buffer=buf; src.connect(natCtx.destination); natSrc=src; src.onended=()=>{if(natSrc===src)natSrc=null;src.disconnect();res()}; src.start();
+  }catch(e){rej(e)} }) }
+  async function geminiSpeak(text,my){
+    const key=gemKey(); if(!key) throw {code:'nokey'};
+    prepareAudio(); if(natCtx&&natCtx.state!=='running'){ try{ await Promise.race([natCtx.resume(),new Promise(r=>setTimeout(r,400))]) }catch(e){} }
+    const ck=geminiVoice()+'|'+text; const hit=gemCache.get(ck);
+    if(hit){ if(my!==undefined&&my!==token)return; return playPcm(hit) }
+    gCtl&&gCtl.abort(); gCtl=new AbortController();
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',{method:'POST',signal:gCtl.signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:'Speak naturally, calm conversational tone: '+text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:geminiVoice()}}}}})});
+    if(r.status===429||r.status===403) throw {code:'quota'};
+    if(!r.ok) throw {code:r.status};
+    const j=await r.json(); const part=((((j.candidates||[])[0]||{}).content||{}).parts||[])[0]||{};
+    const b64=(part.inlineData||part.inline_data||{}).data||'';
+    if(!b64) throw {code:'empty'};
+    const pcm=b64pcm(b64);
+    if(gemCache.size>40)gemCache.delete(gemCache.keys().next().value);
+    gemCache.set(ck,pcm);
+    if(my!==undefined&&my!==token)return;
+    return playPcm(pcm);
+  }
+  return{speak,speakAsync,stop,pick,score,split,loadNatural,prepareAudio,isNatural:()=>!!nat,setNat:o=>Object.assign(natCfg,o),engine:eng,geminiSpeak,geminiEnabled:()=>!!gemKey(),geminiVoice,setGeminiVoice,GEM_VOICES,all:()=>{load();return voices.filter(isEn).sort((a,b)=>score(b,'en-US')-score(a,'en-US'))}};
 })();
 /* settings: nicer voice list + accent + test button */
 window.populateVoices=function(){
@@ -5949,12 +5984,12 @@ window.populateVoices=function(){
     const a=d.querySelector('#settingAccent'); a.value=cur;
     a.onchange=()=>{try{const s=Storage.getSettings(); s.accent=a.value; s.voiceName=''; Storage.setSettings(s)}catch(e){} sel.value=''; EFVoice.speak('Hello! This is how I sound. Nice to meet you.')};
     const engine=document.createElement('label');
-    engine.innerHTML='Тип озвучки <select id="flowVoiceEngine"><option value="device">Голос устройства · сразу, без скачивания</option><option value="natural">Естественная нейро-модель · по желанию</option></select>';
+    engine.innerHTML='Тип озвучки <select id="flowVoiceEngine"><option value="device">Голос устройства · сразу, без скачивания</option><option value="natural">Нейроголос · скачать ~50 МБ (самый живой)</option></select>';
     engine.style.cssText=lab.style.cssText;
     d.after(engine);
     const status=document.createElement('p');status.id='flowVoiceStatus';status.setAttribute('role','status');engine.after(status);
     const eSel=engine.querySelector('select');
-    const sync=()=>{eSel.value=EFVoice.engine();status.textContent='По умолчанию — лучший голос устройства: работает сразу, без скачивания. Естественная нейро-модель включается вручную и скачивается один раз.'};
+    const sync=()=>{eSel.value=EFVoice.engine();status.textContent='По умолчанию — лучший голос устройства: работает сразу, без скачивания. Нейроголос скачивается один раз (~50 МБ), только если сам его выберешь.'};
     document.getElementById('settingsBtn').addEventListener('click',sync);
     sync();
     eSel.onchange=()=>{EFVoice.stop();Storage.set('ef_voice_engine',eSel.value)};
@@ -6453,13 +6488,13 @@ body.tu-on #up{display:none!important}
    ?ai=<url> once (it is remembered), or set localStorage 'ef_proxy_url'. */
 window.EF_AI_PROXY=window.EF_AI_PROXY||''; try{ const u=new URLSearchParams(location.search).get('ai'); if(u){window.EF_AI_PROXY=u; try{Storage.set('ef_proxy_url',u)}catch(e){}} else { const s=Storage.get('ef_proxy_url',''); if(s) window.EF_AI_PROXY=s } }catch(e){}
 window.EFChat=(function(){
-  const KEY='ef_ai_key', MODELS=['gemini-flash-latest','gemini-2.5-flash','gemini-2.5-flash-lite'];
+  const KEY='ef_ai_key', MODELS=['gemini-flash-latest','gemini-flash-lite-latest'];
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   const LAB={idle:'Готов',listening:'Слушаю…',thinking:'Думаю…',speaking:'Говорю…'};
   const CHIPS=['Давай поговорим по-английски','Как сказать «я опаздываю»?','Исправь: I goed to school yesterday','Объясни Present Perfect просто','IELTS Speaking Part 1: задай вопрос'];
   let practiceState={}, turn=0, dismissRequest=null;
   let msgs=[],state='idle',lang='en-US',voiceOn=Storage.get('ef_tutor_voice',true),model=null,rec=null,busy=false,tab='chat',setup=false,spTok=0,explain='en',callOn=false,callFail=0,callT0=0,callTimer=0,ex=null,holdAt=0,spaceDown=false;
-  let persona='angry',kind='flow'; try{persona=Storage.get('ef_ai_mood','angry')||'angry'; kind=Storage.get('ef_ai_kind','flow')||'flow'}catch(e){} if(!['angry','normal','kind'].includes(persona)) persona='angry'; if(!['flow','fox','owl'].includes(kind)) kind='flow';
+  let persona='angry',kind='flow'; try{persona=Storage.get('ef_ai_mood','angry')||'angry'}catch(e){} if(!['angry','normal','kind'].includes(persona)) persona='angry'; try{Storage.set('ef_ai_kind','flow')}catch(e){}
   const $=id=>document.getElementById(id);
   const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const getKey=()=>{let k=''; try{k=Storage.get(KEY,'')||''}catch(e){} return k};
@@ -6517,8 +6552,19 @@ window.EFChat=(function(){
   function stopSp(){spTok++; try{EFVoice.stop()}catch(e){}}
   async function speak(text,cb){
     EFVoice.prepareAudio();
-    const my=++spTok; const lines=ttsText(text).split(/\n+/).map(l=>l.trim()).filter(Boolean);
-    setState('speaking');
+    const my=++spTok; setState('speaking');
+    // Голос Gemini: квота мала, поэтому озвучиваем весь ответ за ОДИН запрос (а не по предложениям).
+    if(eng()==='gemini'&&EFVoice.geminiEnabled()){
+      try{ await EFVoice.geminiSpeak(ttsText(text),my);
+        if(my!==spTok) return;
+        if(state==='speaking') setState('idle'); if(cb) cb(); else if(callOn) setTimeout(()=>{ if(callOn&&state==='idle'&&!busy) listen() },450);
+        return;
+      }catch(e){
+        if(e&&e.code==='quota'){ try{Storage.set('ef_voice_engine','device')}catch(x){} paintCfg(); addMsg('err','Лимит живого голоса на сегодня — включён голос телефона') }
+        if(my!==spTok) return;
+      }
+    }
+    const lines=ttsText(text).split(/\n+/).map(l=>l.trim()).filter(Boolean);
     const segs=[]; lines.forEach(l=>{ const runs=l.match(/[А-Яа-яЁё][^A-Za-z]*|[A-Za-z][^А-Яа-яЁё]*/g)||[l];
       runs.forEach(t=>{ const cyr=/[А-Яа-яЁё]/.test(t), ru=cyr||t.trim().split(/\s+/).filter(Boolean).length<=2&&runs.length>1; const z=segs[segs.length-1]; if(z&&z.ru===ru&&z.line===l) z.t+=t; else segs.push({t,ru,line:l}) }) });
     for(const g of segs){ if(my!==spTok) return; if(!/[A-Za-zА-Яа-яЁё0-9]/.test(g.t)) continue; try{await EFVoice.speakAsync(g.t.trim(),g.ru?'ru':'en')}catch(e){} }
@@ -6536,8 +6582,10 @@ window.EFChat=(function(){
   async function callGemini(list,sys,signal){
     const contents=list.map(x=>({role:x.role==='assistant'?'model':'user',parts:[{text:x.text}]})); let last=null;
     for(const m of (model?[model,...MODELS.filter(m=>m!==model)]:MODELS)){
-      let r; try{ r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':getKey()},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.7,maxOutputTokens:500}})}); }catch(e){ throw {code:'net'} }
+      let r; try{ r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':getKey()},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.7,maxOutputTokens:800}})}); }catch(e){ throw {code:'net'} }
       if(r.status===404){last={code:404};model=null;continue}
+      // 503 — временная перегрузка конкретной модели: пробуем следующую, не забывая предпочтённую.
+      if(r.status===503){last={code:503};continue}
       if(!r.ok){let j={}; try{j=await r.json()}catch(e){} throw {code:r.status,msg:(j.error&&j.error.message)||''}}
       const j=await r.json(); const p=(((j.candidates||[])[0]||{}).content||{}).parts; const txt=p?p.map(x=>x.text||'').join('').trim():'';
       if(!txt) throw {code:'empty'}; model=m; return txt;
@@ -6585,7 +6633,7 @@ window.EFChat=(function(){
     let timer, cancel;
     const deadline=new Promise((_,reject)=>{
       cancel=code=>{reject({code});controller.abort()};
-      timer=setTimeout(()=>cancel('timeout'),18000);
+      timer=setTimeout(()=>cancel('timeout'),30000);
     });
     if(opt?.chat) dismissRequest=()=>cancel('cancelled');
     try { return await Promise.race([call(list,sys,controller.signal),deadline]); }
@@ -6640,7 +6688,38 @@ window.EFChat=(function(){
     if(voiceOn)speak(reply);
     $('aiIn')?.focus({preventScroll:true});
   }
-  const micMsg=c=>({'not-allowed':'Нет доступа к микрофону. Нажми на значок замка в адресной строке, затем «Разрешения», «Микрофон», «Разрешить». Можно также диктовать клавиатурой: значок микрофона на клавиатуре Gboard.','service-not-allowed':'Браузер не разрешил распознавание речи. Проверь разрешение для микрофона или диктуй клавиатурой (значок микрофона на Gboard).','no-speech':'Я не услышал речь. Поднеси микрофон ближе и говори сразу после того, как шар станет красным. Проверь доступ к микрофону (замок в адресной строке) и язык: English или Русский.','audio-capture':'Микрофон не найден или занят другим приложением. Закрой другие приложения с записью звука.','network':'Распознавание речи в Chrome работает через интернет. Проверь подключение.','language-not-supported':'Для этого языка нет распознавания в твоём браузере. Переключи язык кнопкой English / Русский.','aborted':''}[c]||'Не удалось распознать речь ('+(c||'ошибка')+'). Попробуй ещё раз или диктуй клавиатурой.');
+  const micMsg=c=>({'not-allowed':'Нет доступа к микрофону. Нажми на значок замка в адресной строке, затем «Разрешения», «Микрофон», «Разрешить». Можно также диктовать клавиатурой: значок микрофона на клавиатуре Gboard.','service-not-allowed':'Браузер не разрешил распознавание речи. Проверь разрешение для микрофона или диктуй клавиатурой (значок микрофона на Gboard).','no-speech':'Я не услышал речь. Говори сразу после нажатия на микрофон — полоска под персонажем покажет, что тебя слышно. Проверь доступ к микрофону (замок в адресной строке) и язык: English или Русский.','audio-capture':'Микрофон не найден или занят другим приложением. Закрой другие приложения с записью звука.','network':'Распознавание речи в Chrome работает через интернет. Проверь подключение.','language-not-supported':'Для этого языка нет распознавания в твоём браузере. Переключи язык кнопкой English / Русский.','aborted':''}[c]||'Не удалось распознать речь ('+(c||'ошибка')+'). Попробуй ещё раз или диктуй клавиатурой.');
+  // Живой индикатор микрофона: реальный уровень звука через getUserMedia+AnalyserNode.
+  // Пользователь сразу видит, что его слышат: полоска под персонажем + пульсация волн.
+  let mStream=null,mCtx=null,mAn=null,mRaf=0,mBuf=null,mRan=false,mPeak=0;
+  function stopMicMeter(){
+    mRan=false; if(mRaf){cancelAnimationFrame(mRaf);mRaf=0}
+    try{mStream&&mStream.getTracks().forEach(t=>t.stop())}catch(e){} mStream=null;
+    if(mCtx){try{mCtx.close()}catch(e){} mCtx=null} mAn=null;
+    const b=$('aiMicLv'); if(b){b.classList.remove('on'); b.style.setProperty('--lv','0%')}
+    const o=$('aiOrb'); if(o) o.classList.remove('hear');
+  }
+  function startMicMeter(){
+    stopMicMeter(); mRan=true; mPeak=0;
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) return;
+    navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{
+      mStream=s; mCtx=new (window.AudioContext||window.webkitAudioContext)();
+      mAn=mCtx.createAnalyser(); mAn.fftSize=512; mCtx.createMediaStreamSource(s).connect(mAn);
+      mBuf=new Float32Array(mAn.fftSize);
+      const tick=()=>{ if(!mAn){mRaf=0;return}
+        try{mAn.getFloatTimeDomainData(mBuf)}catch(e){mRaf=0;return}
+        let sum=0; for(let i=0;i<mBuf.length;i++){const v=mBuf[i]; sum+=v*v}
+        const lvl=Math.sqrt(sum/mBuf.length); if(lvl>mPeak)mPeak=lvl;
+        const pct=Math.min(100,Math.round(lvl*280));
+        const b=$('aiMicLv'); if(b){b.classList.add('on'); b.style.setProperty('--lv',pct+'%')}
+        const o=$('aiOrb'); if(o) o.classList.toggle('hear',pct>16);
+        mRaf=requestAnimationFrame(tick);
+      };
+      mRaf=requestAnimationFrame(tick);
+    }).catch(()=>{ /* доступ не выдан — recognition покажет понятную ошибку */ });
+  }
+  // «Тихо — поднеси ближе»: если за время прослушивания уровень почти не поднимался.
+  const micMsg2=c=>{ let m=micMsg(c); if(c==='no-speech'&&mRan&&mPeak<0.004) m='Тебя почти не слышно. Поднеси телефон ближе, говори громче и проверь, не закрыт ли микрофон. Полоска под персонажем показывает уровень звука.'; return m };
   function listen(retried){
     if(!SR){addMsg('err','В этом браузере нет распознавания речи. Открой сайт в Chrome или диктуй клавиатурой (значок микрофона на Gboard).');return}
     if(state==='listening'){try{rec&&rec.stop()}catch(e){} setState('idle'); return}
@@ -6649,7 +6728,7 @@ window.EFChat=(function(){
     let got=false; const me=rec, again=!!retried;
     // Одна тихая повторная попытка: recognition иногда обрывается сразу после старта.
     const retry=()=>{ if(busy||callOn||ex||rec!==me) return; setTimeout(()=>{ if(!busy&&state==='idle'&&!callOn&&!ex&&rec===me) listen(true) },350) };
-    const hint=()=>addMsg('err','Всё ещё не слышу речь. Поднеси микрофон ближе, проверь доступ к микрофону (замок в адресной строке) или переключи язык кнопками English / Русский ниже — иногда распознавание слушает не тот язык.');
+    const hint=()=>{ const q=micMsg2('no-speech'); addMsg('err',(q?q+' ':'')+'Проверь доступ к микрофону (замок в адресной строке) или переключи язык кнопками English / Русский ниже — иногда распознавание слушает не тот язык.') };
     setTimeout(()=>{ if(state==='listening'&&rec===me){ try{me.stop()}catch(e){} setState('idle'); if(!got){ if(callOn||ex) noSpeech('no-speech'); else if(again) hint(); else retry() } } },12000);
     rec.onresult=e=>{
       let fin='',inter=''; for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i]; if(r.isFinal) fin+=r[0].transcript; else inter+=r[0].transcript}
@@ -6660,7 +6739,7 @@ window.EFChat=(function(){
       if(c==='no-speech'||c==='aborted'){ if(callOn||ex) noSpeech(c); else if(again) hint(); else retry(); return }
       noSpeech(c) };
     rec.onend=()=>{ if(state==='listening'){ setState('idle'); if(!got) noSpeech('no-speech') } };
-    try{rec.start(); setState('listening')}catch(e){setState('idle'); addMsg('err',micMsg('audio-capture'))}
+    try{rec.start(); setState('listening'); startMicMeter()}catch(e){setState('idle'); addMsg('err',micMsg('audio-capture'))}
   }
   const OKQ=[{role:'user',text:'Reply with the single word OK'}];
   async function choose(p){
@@ -6689,7 +6768,7 @@ window.EFChat=(function(){
     if(!k||button.disabled)return;
     const previous=Storage.get(KEY,'');setKey(k);model=null;button.disabled=true;
     st.textContent='Проверяю ключ…';
-    try{ await ask(OKQ,'You are a test.',{only:'gemini'});cancelTurn();setProv('gemini');setup=false;renderChat() }
+    try{ await ask(OKQ,'You are a test.',{only:'gemini'});cancelTurn();setProv('gemini');setup=false;msgs.push({r:'ai',t:'Готово: ключ работает. Теперь я отвечаю как настоящий ИИ — спроси что-нибудь или напиши «давай поговорим».'});renderChat() }
     catch(e){ setKey(previous);st.textContent=friendly(e) }
     finally{button.disabled=false}
   }
@@ -6698,8 +6777,8 @@ window.EFChat=(function(){
       +'<button class="ai-opt" data-p="local"><b>Встроенная практика</b><span>Перевод из словаря, правила и сценарии без интернета.</span></button>'
       +'<button class="ai-opt" data-p="puter"><b>Puter</b><span>Потребуется войти в аккаунт. Доступ зависит от лимита сервиса.</span></button>'
       +(window.EF_AI_PROXY?'<button class="ai-opt" data-p="proxy"><b>Сервис сайта</b><span>Работает сразу, без ключа и входа — лимит сайта, не твой.</span></button>':'')
-      +'<button class="ai-opt" data-p="gemini"><b>Свой ключ Gemini</b><span>Ключ хранится в этом браузере и используется только для запросов к Gemini.</span></button>'
-      +'<div class="ai-key" id="aiKeyBox" style="display:none;margin-top:10px"><input id="aiKey" type="password" placeholder="Ключ API" aria-label="Ключ API Gemini" autocomplete="off"><button class="btn-primary" id="aiKeyBtn" style="padding:10px 16px">Подключить</button></div>'
+      +'<button class="ai-opt" data-p="gemini"><b>Свой ключ Gemini — бесплатно</b><span>Шаг 1: открой aistudio.google.com/apikey и создай ключ. Шаг 2: вставь его ниже. Ключ хранится только в этом браузере и уходит только в Google.</span></button>'
+      +'<div class="ai-key" id="aiKeyBox" style="display:none;margin-top:10px"><input id="aiKey" type="password" placeholder="Ключ API" aria-label="Ключ API Gemini" autocomplete="off"><button class="btn-primary" id="aiKeyBtn" style="padding:10px 16px">Подключить</button><a class="ai-keylink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Получить бесплатный ключ → aistudio.google.com/apikey</a></div>'
       +'<div id="aiKeySt" role="status" style="margin-top:8px;font-size:.85rem"></div>'
       +'<p style="margin-top:10px;font-size:.8rem">В режиме ИИ сообщения отправляются выбранному сервису. Не вводи личные данные.</p></div>';
   }
@@ -6711,57 +6790,43 @@ window.EFChat=(function(){
     try{const st=Storage.getSettings(); st.voiceName=nm; Storage.setSettings(st)}catch(e){}
     const b=$('aiVP'); if(b) b.textContent=vpLabel(); stopSp(); EFVoice.speak('Hello! This is how I sound. Nice to meet you.');
   }
-  /* Персонажи «в одном стиле»: у каждого есть обычное лицо (mn), злое (ma),
-     доброе (mk), «говорящий» рот (mtalk) и служебные группы для анимаций
-     (mbody/mhead/meyes/mpup/msteam/mspark/mdots/mwaves). Все анимации —
+  /* Единственный герой — Флоу, сова-репетитор. Фиолетовая палитра под тему сайта,
+     крупные выразительные глаза, крылья и хохолки. У персонажа есть обычное лицо (mn),
+     злое (ma), доброе (mk), «говорящий» рот (mtalk) и служебные группы для анимаций
+     (mbody/mhead/meyes/mpup/mwing/msteam/mspark/mdots/mwaves). Все анимации —
      transform/opacity в CSS: без перерисовки макета, плавно на телефоне. */
   const MASCOTS={
-  drop:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="drB${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e7fbff"/><stop offset=".55" stop-color="#a5e8f5"/><stop offset="1" stop-color="#5fc6dd"/></linearGradient></defs>
-  <ellipse cx="100" cy="182" rx="42" ry="6" fill="#000" opacity=".12"/>
-  <g class="mbody"><path d="M100 22c20 26 44 50 50 84 8 46-22 72-50 72s-58-26-50-72c6-34 30-58 50-84z" fill="url(#drB${u})" stroke="#0f5e73" stroke-width="4.5" stroke-linejoin="round"/><path d="M100 30c17 23 36 44 42 72" stroke="#fff" stroke-opacity=".65" stroke-width="7" fill="none" stroke-linecap="round"/><ellipse cx="82" cy="150" rx="24" ry="9" fill="#0f5e73" opacity=".12"/></g>
-  <g class="mhead">
-  <g class="mn"><g class="meyes"><circle cx="79" cy="100" r="14" fill="#fff"/><circle cx="121" cy="100" r="14" fill="#fff"/><g class="mpup"><circle cx="79" cy="100" r="7" class="geye"/><circle cx="121" cy="100" r="7" class="geye"/><circle cx="82" cy="97" r="2.6" fill="#fff" opacity=".9"/><circle cx="124" cy="97" r="2.6" fill="#fff" opacity=".9"/></g></g><path class="gline mmouth" d="M88 122q12 9 24 0"/><circle cx="64" cy="116" r="6" fill="#fb7185" opacity=".35"/><circle cx="136" cy="116" r="6" fill="#fb7185" opacity=".35"/></g>
-  <g class="ma"><g class="meyes"><circle cx="79" cy="102" r="11" fill="#fff"/><circle cx="121" cy="102" r="11" fill="#fff"/><g class="mpup"><circle cx="79" cy="103" r="5.5" class="geye"/><circle cx="121" cy="103" r="5.5" class="geye"/></g></g><path class="gline" d="M64 86l24 8M136 86l-24 8"/><path class="gline mmouth" d="M88 124l6-5 6 5 6-5 6 5 6-5"/></g>
-  <g class="mk"><g class="meyes"><path class="gline" d="M68 100q11-12 22 0M110 100q11-12 22 0"/></g><path class="gline mmouth" d="M84 118q16 16 32 0"/><circle cx="62" cy="114" r="7" fill="#fb7185" opacity=".5"/><circle cx="138" cy="114" r="7" fill="#fb7185" opacity=".5"/></g>
-  <ellipse class="mtalk geye" cx="100" cy="123" rx="9" ry="6.5"/></g>
-  <g class="ma msteam"><circle cx="34" cy="52" r="7"/><circle cx="24" cy="36" r="5"/><circle cx="166" cy="52" r="7"/><circle cx="176" cy="36" r="5"/></g>
-  <g class="mk mspark"><path d="M30 40l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M170 34l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
-  <g class="mdots"><circle cx="150" cy="28" r="4"/><circle cx="164" cy="18" r="5"/><circle cx="178" cy="8" r="6"/></g>
-  <g class="mwaves"><path d="M18 84q-8 16 0 32"/><path d="M6 76q-14 24 0 48"/><path d="M182 84q8 16 0 32"/><path d="M194 76q14 24 0 48"/></g></svg>`,
-  cat:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="ctB${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset="1" stop-color="#ea8a3c"/></linearGradient></defs>
-  <ellipse cx="100" cy="182" rx="50" ry="6" fill="#000" opacity=".12"/>
-  <g class="mbody"><ellipse cx="100" cy="160" rx="46" ry="26" fill="url(#ctB${u})" stroke="#8a4b16" stroke-width="4.5"/><path class="mtail" d="M144 160q26-6 22-34" fill="none" stroke="#8a4b16" stroke-width="9" stroke-linecap="round"/><ellipse cx="100" cy="170" rx="22" ry="9" fill="#fff7ed"/></g>
-  <g class="mhead"><path d="M52 64l6-36 32 20z" fill="url(#ctB${u})" stroke="#8a4b16" stroke-width="4.5" stroke-linejoin="round"/><path d="M61 56l3-17 15 9z" fill="#fb9dbc"/><path d="M148 64l-6-36-32 20z" fill="url(#ctB${u})" stroke="#8a4b16" stroke-width="4.5" stroke-linejoin="round"/><path d="M139 56l-3-17-15 9z" fill="#fb9dbc"/><ellipse cx="100" cy="92" rx="52" ry="46" fill="url(#ctB${u})" stroke="#8a4b16" stroke-width="4.5"/><path d="M88 50v11M100 48v13M112 50v11" stroke="#8a4b16" stroke-width="4" stroke-linecap="round" opacity=".45"/><path d="M32 88h-17M34 100l-15 6M168 88h17M166 100l15 6" stroke="#8a4b16" stroke-width="3" fill="none" stroke-linecap="round"/>
-  <g class="mn"><g class="meyes"><circle cx="80" cy="90" r="13" fill="#fff"/><circle cx="120" cy="90" r="13" fill="#fff"/><g class="mpup"><ellipse cx="80" cy="90" rx="6" ry="9" class="geye"/><ellipse cx="120" cy="90" rx="6" ry="9" class="geye"/><circle cx="82" cy="86" r="2.2" fill="#fff" opacity=".9"/><circle cx="122" cy="86" r="2.2" fill="#fff" opacity=".9"/></g></g><path d="M96 106h8l-4 5z" fill="#f472b6" stroke="#8a4b16" stroke-width="1.5" stroke-linejoin="round"/><path class="dline mmouth" d="M100 111q0 6-6 7M100 111q0 6 6 7"/><circle cx="64" cy="108" r="6" fill="#fb7185" opacity=".35"/><circle cx="136" cy="108" r="6" fill="#fb7185" opacity=".35"/></g>
-  <g class="ma"><g class="meyes"><circle cx="80" cy="92" r="10" fill="#fff"/><circle cx="120" cy="92" r="10" fill="#fff"/><g class="mpup"><ellipse cx="80" cy="93" rx="4.5" ry="7" class="geye"/><ellipse cx="120" cy="93" rx="4.5" ry="7" class="geye"/></g></g><path class="gline" d="M62 70l26 10M138 70l-26 10"/><path class="dline mmouth" d="M90 115h20"/></g>
-  <g class="mk"><g class="meyes"><path class="dline" d="M68 90q12-11 24 0M108 90q12-11 24 0"/></g><path class="dline mmouth" d="M88 111q12 12 24 0"/><circle cx="62" cy="107" r="7" fill="#fb7185" opacity=".5"/><circle cx="138" cy="107" r="7" fill="#fb7185" opacity=".5"/></g>
-  <ellipse class="mtalk geye" cx="100" cy="113" rx="8" ry="6"/></g>
-  <g class="ma msteam"><circle cx="30" cy="40" r="7"/><circle cx="20" cy="24" r="5"/><circle cx="170" cy="40" r="7"/><circle cx="180" cy="24" r="5"/></g>
-  <g class="mk mspark"><path d="M26 30l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M174 24l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
-  <g class="mdots"><circle cx="150" cy="26" r="4"/><circle cx="164" cy="16" r="5"/><circle cx="178" cy="6" r="6"/></g>
-  <g class="mwaves"><path d="M12 72q-8 16 0 32"/><path d="M0 64q-14 24 0 48"/><path d="M188 72q8 16 0 32"/><path d="M200 64q14 24 0 48"/></g></svg>`,
-  bunny:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="bnB${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f2ff"/><stop offset="1" stop-color="#d8ccf4"/></linearGradient></defs>
-  <ellipse cx="100" cy="182" rx="46" ry="6" fill="#000" opacity=".12"/>
-  <g class="mbody"><path d="M60 182c0-30 16-46 40-46s40 16 40 46z" fill="url(#bnB${u})" stroke="#6d5aa8" stroke-width="4.5"/><ellipse cx="88" cy="172" rx="7" ry="8" fill="#fff"/><ellipse cx="112" cy="172" rx="7" ry="8" fill="#fff"/></g>
-  <g class="mhead"><g class="mear-l"><ellipse cx="76" cy="40" rx="14" ry="33" fill="url(#bnB${u})" stroke="#6d5aa8" stroke-width="4.5"/><ellipse cx="76" cy="44" rx="6" ry="21" fill="#f9a8d4"/></g><g class="mear-r"><ellipse cx="124" cy="40" rx="14" ry="33" fill="url(#bnB${u})" stroke="#6d5aa8" stroke-width="4.5"/><ellipse cx="124" cy="44" rx="6" ry="21" fill="#f9a8d4"/></g><ellipse cx="100" cy="104" rx="50" ry="44" fill="url(#bnB${u})" stroke="#6d5aa8" stroke-width="4.5"/>
-  <g class="mn"><g class="meyes"><circle cx="80" cy="100" r="13" fill="#fff"/><circle cx="120" cy="100" r="13" fill="#fff"/><g class="mpup"><circle cx="80" cy="100" r="7" class="geye"/><circle cx="120" cy="100" r="7" class="geye"/><circle cx="83" cy="97" r="2.2" fill="#fff" opacity=".9"/><circle cx="123" cy="97" r="2.2" fill="#fff" opacity=".9"/></g></g><path d="M95 114h10l-5 6z" fill="#f472b6" stroke="#6d5aa8" stroke-width="1.5" stroke-linejoin="round"/><path class="dline mmouth" d="M100 120v5M100 125q-6 4-10 0M100 125q6 4 10 0"/><circle cx="64" cy="118" r="6" fill="#fb7185" opacity=".35"/><circle cx="136" cy="118" r="6" fill="#fb7185" opacity=".35"/></g>
-  <g class="ma"><g class="meyes"><circle cx="80" cy="102" r="10" fill="#fff"/><circle cx="120" cy="102" r="10" fill="#fff"/><g class="mpup"><circle cx="80" cy="103" r="5" class="geye"/><circle cx="120" cy="103" r="5" class="geye"/></g></g><path class="gline" d="M62 84l26 9M138 84l-26 9"/><path class="dline mmouth" d="M90 124h20"/></g>
-  <g class="mk"><g class="meyes"><path class="dline" d="M68 100q12-11 24 0M108 100q12-11 24 0"/></g><path class="dline mmouth" d="M88 120q12 12 24 0"/><circle cx="62" cy="116" r="7" fill="#fb7185" opacity=".5"/><circle cx="138" cy="116" r="7" fill="#fb7185" opacity=".5"/></g>
-  <ellipse class="mtalk geye" cx="100" cy="124" rx="8.5" ry="6"/></g>
-  <g class="ma msteam"><circle cx="28" cy="80" r="7"/><circle cx="18" cy="64" r="5"/><circle cx="172" cy="80" r="7"/><circle cx="182" cy="64" r="5"/></g>
-  <g class="mk mspark"><path d="M24 64l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M176 58l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
-  <g class="mdots"><circle cx="150" cy="26" r="4"/><circle cx="164" cy="16" r="5"/><circle cx="178" cy="6" r="6"/></g>
-  <g class="mwaves"><path d="M12 88q-8 16 0 32"/><path d="M0 80q-14 24 0 48"/><path d="M188 88q8 16 0 32"/><path d="M200 80q14 24 0 48"/></g></svg>`};
-  const KNAME={drop:'Капля',cat:'Котик',bunny:'Зайчик'}, MNAME={angry:'Злой',normal:'Обычный',kind:'Добрый'},
-    KV={drop:'af_heart',cat:'am_adam',bunny:'af_bella'}, MSP={angry:1.05,normal:1,kind:.95},
-    // Высота голоса устройства: у Котика ниже, у Зайчика выше (для ONNX-фолбэка голос не меняется).
-    KDP={drop:1.06,cat:.9,bunny:1.16}, KPM={angry:.96,normal:1,kind:1.05};
-  // Миграция старых персонажей на новый набор.
-  try{const KMAP={flow:'drop',fox:'cat',owl:'bunny'}; if(KMAP[kind]){kind=KMAP[kind];Storage.set('ef_ai_kind',kind)}}catch(e){}
+  flow:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="owB${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b7a9fc"/><stop offset=".55" stop-color="#8b76f2"/><stop offset="1" stop-color="#6a53d6"/></linearGradient><linearGradient id="owH${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9d1fd"/><stop offset="1" stop-color="#a08df7"/></linearGradient><linearGradient id="owW${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b76f2"/><stop offset="1" stop-color="#5f49cc"/></linearGradient></defs>
+  <ellipse cx="100" cy="182" rx="46" ry="6" fill="#000" opacity=".14"/>
+  <g class="mbody"><path class="mwing mwing-l" d="M52 96Q36 128 50 152Q58 164 72 164Q64 128 66 96Z" fill="url(#owW${u})" stroke="#4b3a9e" stroke-width="4" stroke-linejoin="round"/><path class="mwing mwing-r" d="M148 96Q164 128 150 152Q142 164 128 164Q136 128 134 96Z" fill="url(#owW${u})" stroke="#4b3a9e" stroke-width="4" stroke-linejoin="round"/><path d="M100 62c34 0 56 30 56 68 0 34-22 52-56 52s-56-18-56-52c0-38 22-66 56-66z" fill="url(#owB${u})" stroke="#4b3a9e" stroke-width="4.5"/><ellipse cx="100" cy="144" rx="30" ry="27" fill="#efeafd" opacity=".95"/><path d="M90 132l10 8 10-8M90 150l10 8 10-8" fill="none" stroke="#c9bcf9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="84" cy="176" rx="10" ry="5" fill="#fbbf24" stroke="#4b3a9e" stroke-width="2.5"/><ellipse cx="116" cy="176" rx="10" ry="5" fill="#fbbf24" stroke="#4b3a9e" stroke-width="2.5"/></g>
+  <g class="mhead"><g class="mear-l"><path d="M60 48Q52 24 64 14Q80 26 82 46Z" fill="url(#owH${u})" stroke="#4b3a9e" stroke-width="4.5" stroke-linejoin="round"/></g><g class="mear-r"><path d="M140 48Q148 24 136 14Q120 26 118 46Z" fill="url(#owH${u})" stroke="#4b3a9e" stroke-width="4.5" stroke-linejoin="round"/></g><ellipse cx="100" cy="84" rx="57" ry="50" fill="url(#owH${u})" stroke="#4b3a9e" stroke-width="4.5"/><path d="M100 54C74 54 56 70 56 88c0 16 16 28 44 28s44-12 44-28c0-18-18-34-44-34z" fill="#ece6fe" opacity=".55"/>
+  <g class="mn"><g class="meyes"><circle cx="78" cy="88" r="16" fill="#fff"/><circle cx="122" cy="88" r="16" fill="#fff"/><g class="mpup"><circle cx="78" cy="88" r="7.5" class="geye"/><circle cx="122" cy="88" r="7.5" class="geye"/><circle cx="81" cy="85" r="2.8" fill="#fff" opacity=".9"/><circle cx="125" cy="85" r="2.8" fill="#fff" opacity=".9"/></g></g><path class="gline mmouth" d="M90 126q10 8 20 0"/><circle cx="58" cy="106" r="7" fill="#fb7185" opacity=".35"/><circle cx="142" cy="106" r="7" fill="#fb7185" opacity=".35"/></g>
+  <g class="ma"><g class="meyes"><circle cx="78" cy="90" r="11" fill="#fff"/><circle cx="122" cy="90" r="11" fill="#fff"/><g class="mpup"><circle cx="78" cy="91" r="5.5" class="geye"/><circle cx="122" cy="91" r="5.5" class="geye"/></g></g><path class="gline" d="M60 72l26 10M140 72l-26 10"/><path class="gline mmouth" d="M88 126l6-5 6 5 6-5 6 5"/></g>
+  <g class="mk"><g class="meyes"><path class="gline" d="M64 88q14-13 28 0M108 88q14-13 28 0"/></g><path class="gline mmouth" d="M82 124q18 15 36 0"/><circle cx="56" cy="106" r="8" fill="#fb7185" opacity=".5"/><circle cx="144" cy="106" r="8" fill="#fb7185" opacity=".5"/></g>
+  <path d="M100 100l9 8-9 12-9-12z" fill="#fbbf24" stroke="#4b3a9e" stroke-width="3" stroke-linejoin="round"/><ellipse class="mtalk geye" cx="100" cy="110" rx="9" ry="8"/></g>
+  <g class="ma msteam"><circle cx="28" cy="44" r="7"/><circle cx="18" cy="28" r="5"/><circle cx="172" cy="44" r="7"/><circle cx="182" cy="28" r="5"/></g>
+  <g class="mk mspark"><path d="M26 32l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M174 26l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
+  <g class="mdots"><circle cx="150" cy="24" r="4"/><circle cx="164" cy="14" r="5"/><circle cx="178" cy="4" r="6"/></g>
+  <g class="mwaves"><path d="M12 80q-8 16 0 32"/><path d="M0 72q-14 24 0 48"/><path d="M188 80q8 16 0 32"/><path d="M200 72q14 24 0 48"/></g></svg>`};
+  const KNAME={flow:'Флоу'}, MNAME={angry:'Злой',normal:'Обычный',kind:'Добрый'},
+    KV={flow:'af_heart'}, MSP={angry:1.05,normal:1,kind:.95},
+    // Темп и высота голоса устройства подобраны под характер (для ONNX-фолбэка голос не меняется).
+    KDP={flow:1.04}, KPM={angry:.96,normal:1,kind:1.05};
+  // Миграция старых персонажей на единственного героя — Флоу.
+  try{ if(kind!=='flow'){kind='flow';Storage.set('ef_ai_kind','flow')}}catch(e){}
   const PERS={angry:'Act as a strict, no-nonsense English teacher and IELTS-style examiner: formal, brief and demanding. Point out every mistake directly but fairly, praise rarely, stay in character. If the student is rude, insults you or swears, do not tolerate it: answer in one cold, sharp sentence, demand respect and refuse to continue until they apologize. Never insult the student and never swear back.',normal:'Be a clear, calm and neutral teacher.',kind:'Be warm, encouraging and patient.'};
   const eng=()=>{try{return Storage.get('ef_voice_engine','device')||'device'}catch(e){return 'device'}};
-  const settingsBar=()=>'<button class="ai-cfg" id="aiCfg"></button><div class="ai-cfgp" id="aiCfgP"><div class="ai-cl">Персонаж</div><div class="ai-kds">'+Object.keys(KNAME).map(k=>'<button class="ai-kd" data-kd="'+k+'"><div class="ai-orb mini idle m-normal">'+MASCOTS[k]('k'+k)+'</div><span>'+KNAME[k]+'</span></button>').join('')+'</div><div class="ai-cl">Характер</div><div class="ai-row">'+Object.keys(MNAME).map(k=>'<button class="ai-md" data-md="'+k+'">'+MNAME[k]+'</button>').join('')+'</div><div class="ai-cl">Голос</div><div class="ai-row"><button class="ai-eng" data-eng="device">Голос телефона</button><button class="ai-eng" data-eng="natural">Естественный</button></div><div id="aiNatSt" class="ai-nat">Голос устройства работает сразу, без скачивания. Естественная нейро-модель — по желанию: скачивается один раз.</div></div><div class="ai-act"><button class="ai-actb" id="aiCall">Позвонить</button><button class="ai-actb" id="aiExam">Экзамен IELTS</button><button class="ai-actb" id="aiSum">Итог разговора</button></div>';
-  const cfgLabel=()=>'Репетитор: '+KNAME[kind]+', '+MNAME[persona].toLowerCase()+', '+(eng()==='natural'?'естественный голос':'голос устройства');
+  const settingsBar=()=>{
+    const gEng=EFVoice.geminiEnabled();
+    return '<button class="ai-cfg" id="aiCfg"></button><div class="ai-cfgp" id="aiCfgP">'
+      +'<div class="ai-cl">Характер</div><div class="ai-row">'+Object.keys(MNAME).map(k=>'<button class="ai-md" data-md="'+k+'">'+MNAME[k]+'</button>').join('')+'</div>'
+      +'<div class="ai-cl">Голос</div><div class="ai-row"><button class="ai-eng" data-eng="device">Голос телефона</button>'+(gEng?'<button class="ai-eng" data-eng="gemini">Голос Gemini · живой</button>':'')+'<button class="ai-eng" data-eng="natural">Нейроголос · скачать</button></div>'
+      +(gEng?'<div class="ai-row" style="margin-top:8px"><select id="aiGV" class="ai-gsel" aria-label="Какой голос Gemini">'+EFVoice.GEM_VOICES.map(v=>'<option'+(EFVoice.geminiVoice()===v?' selected':'')+'>'+v+'</option>').join('')+'</select></div>':'')
+      +'<div id="aiNatSt" class="ai-nat">'+(gEng?'Голос Gemini — живой облачный голос по твоему ключу ИИ. У бесплатного ключа маленький дневной лимит: когда он кончится, сам включится голос телефона. ':'')+'Голос телефона работает сразу, без скачивания — сайт сам выбирает самый естественный из установленных. Нейроголос — самый живой: скачивается один раз (~50 МБ), только если сам его выберешь.</div>'
+      +(getProv()==='local'?'<div class="ai-nat" style="margin-top:10px">Ответы без интернета — встроенные сценарии, а не ИИ. Для свободной беседы подключи бесплатный ключ: кнопка «Подключить ИИ» под диалогом.</div>':'')
+      +'</div><div class="ai-act"><button class="ai-actb" id="aiCall">Позвонить</button><button class="ai-actb" id="aiExam">Экзамен IELTS</button><button class="ai-actb" id="aiSum">Итог разговора</button></div>';
+  };
+  const cfgLabel=()=>'Репетитор: '+KNAME[kind]+', '+MNAME[persona].toLowerCase()+', '+(eng()==='gemini'?'голос Gemini':eng()==='natural'?'нейроголос':'голос устройства');
   function applyVoice(){ try{EFVoice.setNat({voice:KV[kind],speed:MSP[persona],pitch:(KDP[kind]||1)*(KPM[persona]||1)})}catch(e){} }
   function paintOrb(){ const o=$('aiOrb'); if(!o) return; o.className='ai-orb '+state+' m-'+persona+' k-'+kind+(o.classList.contains('offend')?' offend':''); o.innerHTML=MASCOTS[kind]('main') }
   // Реакция на оскорбление: персонаж краснеет, хмурится и трясётся несколько секунд.
@@ -6777,22 +6842,23 @@ window.EFChat=(function(){
       o.style.setProperty('--ex',(dx*4).toFixed(1)+'px'); o.style.setProperty('--ey',(dy*3).toFixed(1)+'px'); };
     document.addEventListener('pointermove',e=>{ if(!$('aiOrb')) return; px=e.clientX; py=e.clientY; if(!raf) raf=requestAnimationFrame(apply) },{passive:true});
   }
-  function paintCfg(){ const b=$('aiCfg'); if(b) b.textContent=cfgLabel()+'  ▾'; document.querySelectorAll('.ai-kd').forEach(x=>x.classList.toggle('on',x.dataset.kd===kind)); document.querySelectorAll('.ai-md').forEach(x=>x.classList.toggle('on',x.dataset.md===persona)); document.querySelectorAll('.ai-eng').forEach(x=>x.classList.toggle('on',x.dataset.eng===eng())) }
+  function paintCfg(){ const b=$('aiCfg'); if(b) b.textContent=cfgLabel()+'  ▾'; document.querySelectorAll('.ai-md').forEach(x=>x.classList.toggle('on',x.dataset.md===persona)); document.querySelectorAll('.ai-eng').forEach(x=>x.classList.toggle('on',x.dataset.eng===eng())) }
   async function setEngine(e){
     const st=$('aiNatSt'); const save=v=>{try{Storage.set('ef_voice_engine',v)}catch(x){}};
+    if(e==='gemini'){ save('gemini'); paintCfg(); return }
     if(e==='device'){ save('device'); paintCfg(); return }
     EFVoice.prepareAudio();
     if(EFVoice.isNatural()){ save('natural'); paintCfg(); applyVoice(); stopSp(); EFVoice.speak('Hello! This is my natural voice.'); return }
-    if(st) st.textContent='Скачиваю голос: 0%';
-    try{ await EFVoice.loadNatural(p=>{ if(p&&p.status==='progress'&&/\.onnx/.test(p.file||'')&&st) st.textContent='Скачиваю голос: '+Math.round(p.progress||0)+'%' });
-      save('natural'); applyVoice(); paintCfg(); if(st) st.textContent='Голос готов.'; stopSp(); EFVoice.speak('Hello! This is my natural voice.') }
-    catch(err){ save('device'); paintCfg(); if(st) st.textContent='Не удалось загрузить естественный голос: нужен интернет и современный браузер. Остаётся голос телефона.' }
+    if(st) st.textContent='Скачиваю нейроголос: 0%';
+    try{ await EFVoice.loadNatural(p=>{ if(p&&p.status==='progress'&&/\.onnx/.test(p.file||'')&&st) st.textContent='Скачиваю нейроголос: '+Math.round(p.progress||0)+'%' });
+      save('natural'); applyVoice(); paintCfg(); if(st) st.textContent='Нейроголос готов.'; stopSp(); EFVoice.speak('Hello! This is my natural voice.') }
+    catch(err){ save('device'); paintCfg(); if(st) st.textContent='Не удалось скачать нейроголос: нужен интернет и современный браузер. Остаётся голос телефона.' }
   }
   function bindCfg(){
     $('aiCfg').onclick=()=>$('aiCfgP').classList.toggle('open');
-    document.querySelectorAll('.ai-kd').forEach(b=>b.onclick=()=>{ kind=b.dataset.kd; try{Storage.set('ef_ai_kind',kind)}catch(e){} paintOrb(); paintCfg(); applyVoice() });
     document.querySelectorAll('.ai-md').forEach(b=>b.onclick=()=>{ persona=b.dataset.md; try{Storage.set('ef_ai_mood',persona)}catch(e){} paintOrb(); paintCfg(); applyVoice() });
     document.querySelectorAll('.ai-eng').forEach(b=>b.onclick=()=>setEngine(b.dataset.eng));
+    const gv=$('aiGV'); if(gv) gv.onchange=()=>EFVoice.setGeminiVoice(gv.value);
     paintCfg(); applyVoice();
   }
   const fmt=ms=>{const t=Math.max(0,Math.round(ms/1000)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
@@ -6806,9 +6872,9 @@ window.EFChat=(function(){
   }
   function endCall(msg){ callOn=false; clearInterval(callTimer); stopSp(); try{rec&&rec.stop()}catch(e){} setState('idle'); callUI(); if(msg) addMsg('err',msg) }
   function noSpeech(code){
-    if(!(callOn||ex)){ const m=micMsg(code||'no-speech'); if(m) addMsg('err',m); return }
+    if(!(callOn||ex)){ const m=micMsg2(code||'no-speech'); if(m) addMsg('err',m); return }
     if(['not-allowed','service-not-allowed','audio-capture'].includes(code)){ const m=micMsg(code); if(callOn) endCall(m); else { addMsg('err',m) } return }
-    callFail++; if(callFail>=3){ if(callOn) endCall('Звонок завершён: я не слышу речь. Проверь микрофон и язык.'); else addMsg('err','Не слышу ответ. Нажми на микрофон или напиши ответ.'); callFail=0; return }
+    callFail++; if(callFail>=3){ if(callOn) endCall('Звонок завершён: я не слышу речь. '+micMsg2('no-speech')); else addMsg('err','Не слышу ответ. Нажми на микрофон или напиши ответ. '+micMsg2('no-speech')); callFail=0; return }
     setTimeout(()=>{ if((callOn||(ex&&!ex.long))&&state==='idle'&&!busy) listen() },600);
   }
   /* ---- IELTS Speaking practice ---- */
@@ -6875,12 +6941,12 @@ window.EFChat=(function(){
   document.addEventListener('keyup',e=>{ if(e.code==='Space'&&spaceDown){ spaceDown=false; if(state==='listening'){ try{rec&&rec.stop()}catch(x){} } } });
   function renderChat(){
     const p=$('tuChatPane'); if(!p) return; const has=getProv()!=='local';
-    p.innerHTML='<div class="ai-orb '+state+' m-'+persona+' k-'+kind+'" id="aiOrb">'+MASCOTS[kind]('main')+'</div><div class="ai-st" id="aiSt" role="status">'+LAB[state]+'</div>'+settingsBar()
+    p.innerHTML='<div class="ai-orb '+state+' m-'+persona+' k-'+kind+'" id="aiOrb">'+MASCOTS[kind]('main')+'</div><div class="ai-st" id="aiSt" role="status">'+LAB[state]+'</div><div class="ai-miclv" id="aiMicLv" aria-hidden="true"><i></i></div>'+settingsBar()
       +(setup?setupCard():'<p class="section-desc">'+(has?'ИИ: '+provName():'Встроенная практика · работает без интернета')+'</p>')
       +'<div class="ai-log" id="aiLog"></div>'
       +'<div class="ai-chips" id="aiChips">'+CHIPS.map(c=>'<button class="ai-chip">'+esc(c)+'</button>').join('')+'</div>'
       +'<div id="aiExBtn" class="ai-exbtn"></div><div class="ai-dock"><button class="tu-mic" id="aiMic" aria-label="Говорить">'+MIC+'</button><input id="aiIn" placeholder="'+(has?'Напиши или скажи что-нибудь…':'Спроси: как сказать «спасибо»?')+'" autocomplete="off"><button class="tu-send" id="aiSend" aria-label="Отправить">'+SEND+'</button></div>'
-      +'<div class="ai-tools"><span>Говорю:</span><button id="aiEn" class="'+(lang==='en-US'?'on':'')+'">English</button><button id="aiRu" class="'+(lang==='ru-RU'?'on':'')+'">Русский</button><button id="aiVoice">Озвучка: '+(voiceOn?'вкл':'выкл')+'</button><button id="aiVP">'+vpLabel()+'</button><button id="aiExp">Объяснения: '+(explain==='ru'?'по-русски':'по-английски')+'</button><button id="aiKeyTog">'+(has?'ИИ: '+provName():'Подключить ИИ')+'</button><button id="aiNew">Новый диалог</button></div>';
+      +'<div class="ai-tools"><span>Говорю:</span><button id="aiEn" class="'+(lang==='en-US'?'on':'')+'">English</button><button id="aiRu" class="'+(lang==='ru-RU'?'on':'')+'">Русский</button><button id="aiVoice">Озвучка: '+(voiceOn?'вкл':'выкл')+'</button><button id="aiVP">'+vpLabel()+'</button><button id="aiExp">Объяснения: '+(explain==='ru'?'по-русски':'по-английски')+'</button><button id="aiKeyTog">'+(has?'ИИ: '+provName():'Подключить ИИ (бесплатно)')+'</button><button id="aiNew">Новый диалог</button></div>';
     const log=$('aiLog'); msgs.forEach(m=>log.appendChild(bubble(m.r,m.t)));
     if(msgs.length) $('aiChips').style.display='none';
     if(busy)setState('thinking');
@@ -6948,9 +7014,11 @@ body.tb-off .top-bar{display:none!important}
 .ai-orb .mdots,.ai-orb .mwaves{display:none}.ai-orb .mdots circle{fill:currentColor}.ai-orb .mwaves path{fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;opacity:.6}
 .ai-orb .mtalk{display:none}
 .ai-orb .mhead,.ai-orb .mbody{transform-box:fill-box;transform-origin:center bottom}
+.ai-orb .mwing{transform-box:fill-box;transform-origin:50% 0}.ai-orb.idle .mwing-l{animation:mWing 4.2s ease-in-out infinite}.ai-orb.idle .mwing-r{animation:mWing 4.2s ease-in-out -2.1s infinite}.ai-orb.speaking .mwing-l{animation:mFlap .55s ease-in-out infinite}.ai-orb.speaking .mwing-r{animation:mFlap .55s ease-in-out infinite}
+/* Микрофон слышит: волны быстрее, лёгкое свечение персонажа. */
+.ai-orb.hear svg{filter:drop-shadow(0 8px 10px rgba(0,0,0,.18)) drop-shadow(0 0 9px var(--glow))}.ai-orb.hear .mwaves path{animation-duration:.45s}
 .ai-orb .meyes{transform-box:fill-box;transform-origin:center;animation:mBlink 4.6s infinite}
 .ai-orb.idle .mhead{animation:mFloat 4.2s ease-in-out infinite}.ai-orb.idle .mbody{animation:mBreathe 4.2s ease-in-out infinite}
-.ai-orb.idle .mbulb{animation:mPulse 2.4s ease-in-out infinite}
 .ai-orb.m-angry .msteam circle{animation:mSteam 1.6s ease-out infinite}.ai-orb.m-angry .msteam circle:nth-child(even){animation-delay:.8s}
 .ai-orb.listening .mhead{animation:mTilt 1.6s ease-in-out infinite}.ai-orb.listening .mwaves{display:block}.ai-orb.listening .mwaves path{animation:mWave 1.2s ease-in-out infinite}.ai-orb.listening .mwaves path:nth-child(even){animation-delay:.3s}
 .ai-orb.listening .meyes{animation:none;transform:scale(1.18)}
@@ -6969,7 +7037,6 @@ body.tb-off .top-bar{display:none!important}
 @keyframes mDot{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-4px)}}
 .ai-orb .mpup{transform:translate(var(--ex,0px),var(--ey,0px));transition:transform .35s ease-out;transform-box:fill-box}
 .ai-orb.speaking .mpup{animation:mGlance 1.7s ease-in-out infinite}
-.ai-orb .mtail{transform-box:fill-box;transform-origin:0 100%;animation:mTail 3.4s ease-in-out infinite}
 .ai-orb .mear-l,.ai-orb .mear-r{transform-box:fill-box;transform-origin:50% 100%}
 .ai-orb .mear-l{animation:mEar 3.8s ease-in-out infinite}.ai-orb .mear-r{animation:mEar 3.8s ease-in-out -1.9s infinite}
 .ai-orb.offend{color:#ef4444!important;--glow:#f87171!important}
@@ -6977,17 +7044,20 @@ body.tb-off .top-bar{display:none!important}
 .ai-orb.offend .msteam circle{animation:mSteam 1.3s ease-out infinite}.ai-orb.offend .msteam circle:nth-child(even){animation-delay:.65s}
 .ai-orb.offend .mbody{animation:mShake .5s ease-in-out 7}
 @keyframes mGlance{0%,100%{transform:translate(2px,0)}40%{transform:translate(-2px,1px)}75%{transform:translate(1px,-1px)}}
-@keyframes mTail{0%,100%{transform:rotate(0)}50%{transform:rotate(-12deg)}}
+
+.ai-miclv{width:132px;height:8px;margin:2px auto 8px;border-radius:999px;background:color-mix(in srgb,var(--surface) 60%,transparent);border:1px solid var(--border);overflow:hidden;opacity:0;transition:opacity .25s ease}
+.ai-miclv.on{opacity:1}
+.ai-miclv i{display:block;height:100%;width:var(--lv,0%);border-radius:999px;background:linear-gradient(90deg,#22d3ee,#4ade80);transition:width .1s linear}
+.ai-gsel{flex:1;padding:9px 10px;border-radius:12px;border:2px solid var(--border);background:var(--bg);color:var(--text);font-size:.82rem;font-weight:700}
+.ai-keylink{display:block;margin-top:8px;font-size:.78rem;color:var(--accent);text-decoration:underline}
 @keyframes mEar{0%,100%{transform:rotate(0)}50%{transform:rotate(-4deg)}}
 @keyframes mShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px) rotate(-1.2deg)}75%{transform:translateX(3px) rotate(1.2deg)}}
+@keyframes mWing{0%,100%{transform:rotate(0)}50%{transform:rotate(3deg)}}
+@keyframes mFlap{0%,100%{transform:rotate(0)}50%{transform:rotate(6deg)}}
 
-.ai-orb.mini{width:74px!important;height:70px!important;margin:0 auto!important}.ai-orb.mini svg{filter:none}
 .ai-cfg{display:block;width:100%;margin:2px 0 8px;padding:10px 14px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.85rem;font-weight:700;text-align:left;cursor:pointer}
 .ai-cfgp{display:none;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius,20px);padding:14px;margin-bottom:10px;box-shadow:var(--shadow)}.ai-cfgp.open{display:block;animation:tuIn .35s var(--ease,ease) both}
 .ai-cl{font-size:.72rem;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--text-secondary);margin:10px 0 6px}.ai-cl:first-child{margin-top:0}
-.ai-kds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.ai-kd{padding:8px 4px 6px;border-radius:16px;border:2px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer;transition:background-color .3s var(--ease,ease),border-color .3s var(--ease,ease),color .3s var(--ease,ease),box-shadow .3s var(--ease,ease)}.ai-kd span{display:block;font-size:.78rem;font-weight:700;margin-top:2px}
-.ai-kd.on{border-color:var(--accent)}
 .ai-row{display:flex;gap:8px;flex-wrap:wrap}
 .ai-md,.ai-eng{flex:1;padding:9px 10px;border-radius:12px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.82rem;font-weight:700;cursor:pointer;transition:background-color .3s var(--ease,ease),border-color .3s var(--ease,ease),color .3s var(--ease,ease),box-shadow .3s var(--ease,ease)}
 .ai-md.on,.ai-eng.on{background:var(--accent);border-color:var(--accent);color:#fff}
