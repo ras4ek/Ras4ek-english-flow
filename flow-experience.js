@@ -75,114 +75,240 @@
   }
 
   const soundGroups = {
-    'Природа': {rain:'Дождь', ocean:'Морские волны', birds:'Птицы', stream:'Ручей', wind:'Ветер'},
-    'Уют': {fire:'Камин', window:'Дождь за окном', train:'Поезд'},
-    'Фокус': {pink:'Розовый шум', brown:'Коричневый шум'}
+    'Природа': {
+      rain: 'Дождь', storm: 'Дождь с дальним громом', forest: 'Лес',
+      ocean: 'Океан', fire: 'Костёр', night: 'Ночная тишь'
+    },
+    'Космос': { space: 'Космос / Аврора' }
   };
 
-  let soundCache = null;
-  function makeSound(ctx, kind) {
-    if (soundCache && soundCache.kind === kind && soundCache.ctx === ctx) return soundCache.buffer;
-    const buffer = buildSound(ctx, kind);
-    soundCache = {ctx, kind, buffer};
-    return buffer;
-  }
+  // Storage key for the topbar ambient panel.
+  const AMBIENCE_KEY = 'ef_ambience';
 
-  function buildSound(ctx, kind) {
-    const length = 16, rate = ctx.sampleRate;
-    const buffer = ctx.createBuffer(1, rate * length, rate);
-    const samples = buffer.getChannelData(0);
-    let low = 0, mid = 0, pink = 0, pop = 0, phase = 0;
-    for (let i = 0; i < samples.length; i++) {
-      const t = i / rate, white = Math.random() * 2 - 1;
-      low += .006 * (white - low);
-      mid += .07 * (white - mid);
-      pink += .18 * (white - pink);
-      let sample;
-      switch (kind) {
-        case 'rain': sample = (white - mid) * .32 + mid * .43; break;
-        case 'window': sample = mid * 1.1 + low * 1.4; break;
-        case 'ocean': sample = (mid * .85 + low * 2.6) * (.45 + .4 * Math.sin(t * Math.PI / 2)); break;
-        case 'wind': sample = (mid * .32 + low * 3.3) * (.59 + .38 * Math.sin(t * Math.PI / 4)); break;
-        case 'stream': sample = (pink - mid) * .42 + mid * .7 + .02 * Math.sin(3150 * t + 5 * Math.sin(71 * t)); break;
-        case 'birds': {
-          const phrase = t % 3.2, note = (phrase % .24) / .24;
-          phase += 2 * Math.PI * (1850 + 970 * Math.sin(note * Math.PI)) / rate;
-          sample = low * .6 + (phrase < .9 ? .12 * Math.sin(phase) * Math.sin(note * Math.PI) ** 2 : 0);
-          break;
-        }
-        case 'fire':
-          pop = (pop + (Math.random() < .0007 ? .5 : 0)) * .94;
-          sample = low * 2.5 + mid * .4 + pop * white; break;
-        case 'train': sample = low * 2.6 + mid * (.45 + .3 * Math.cos(t * Math.PI * 4)); break;
-        case 'pink': sample = low * 1.9 + mid * .8 + pink * .35; break;
-        case 'brown': sample = low * 4; break;
-        default: sample = 0;
+  // Each soundscape builds live nodes on a shared AudioContext. All chains end
+  // in one master gain so volume changes and fades stay smooth. The TTS engine
+  // (EFVoice in index.html) uses its own context, so they never fight.
+  function buildSoundscape(ctx, master, id, level) {
+    const nodes = [];
+    const now = ctx.currentTime;
+    // Gentle fade-in so switching soundscapes never clicks or jumps.
+    master.gain.setValueAtTime(0, now);
+    master.gain.linearRampToValueAtTime(level, now + 2.4);
+    const noise = seconds => {
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let pink = 0, mid = 0, low = 0;
+      for (let i = 0; i < data.length; i++) {
+        const white = Math.random() * 2 - 1;
+        low += .004 * (white - low); mid += .06 * (white - mid); pink += .2 * (white - pink);
+        data[i] = (white + pink + mid + low) / 4;
       }
-      // Bring the loop gently to zero on both sides of the seam.
-      samples[i] = Math.max(-.9, Math.min(.9, sample)) * Math.min(1, t * 45, (length - t) * 45);
+      return buffer;
+    };
+    const loop = seconds => {
+      const source = ctx.createBufferSource();
+      source.buffer = noise(seconds); source.loop = true; nodes.push(source);
+      return source;
+    };
+    const tone = (freq, level, detune = 0) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq; osc.detune.value = detune;
+      gain.gain.value = level; osc.connect(gain); nodes.push(osc, gain);
+      return {osc, gain};
+    };
+    const lfo = (target, freq, depth) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = freq; gain.gain.value = depth;
+      osc.connect(gain); gain.connect(target); nodes.push(osc, gain);
+      return {osc, gain};
+    };
+    const filtered = (type, freq, seconds = 4) => {
+      const src = loop(seconds), filter = ctx.createBiquadFilter();
+      filter.type = type; filter.frequency.value = freq;
+      src.connect(filter); nodes.push(filter);
+      return {src, filter};
+    };
+
+    if (id === 'rain' || id === 'storm' || id === 'night') {
+      const {filter} = filtered('lowpass', id === 'night' ? 480 : 1600, 5);
+      const wash = ctx.createGain(); wash.gain.value = id === 'night' ? .1 : .3;
+      filter.connect(wash); wash.connect(master);
+      if (id === 'night') {
+        // Faraway cricket, soft and slow: a quiet ambling tone under the low wash.
+        const {gain: cricket} = tone(4100, .012);
+        lfo(cricket.gain, 14, .012);
+        cricket.connect(master);
+      }
     }
-    return buffer;
+    if (id === 'storm') {
+      // Thunder stays distant: low sine rumble only, rare, never loud.
+      let timeout = 0;
+      const roll = () => {
+        timeout = setTimeout(() => {
+          const osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(56 + Math.random() * 18, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(30, ctx.currentTime + 3);
+          gain.gain.setValueAtTime(0, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(.05, ctx.currentTime + 1.2);
+          gain.gain.exponentialRampToValueAtTime(.0001, ctx.currentTime + 3.6);
+          osc.connect(gain); gain.connect(master); osc.start(); osc.stop(ctx.currentTime + 4);
+          roll();
+        }, 12000 + Math.random() * 20000);
+      };
+      roll();
+      nodes.push({stop: () => clearTimeout(timeout)});
+    }
+    if (id === 'forest') {
+      const {filter} = filtered('bandpass', 900, 4);
+      filter.Q.value = .6;
+      const leaves = ctx.createGain(); leaves.gain.value = .35; filter.connect(leaves); leaves.connect(master);
+      lfo(filter.frequency, .07, 260);
+      // Occasional soft bird calls: one short tone gliding down, far from loud.
+      let timeout = 0;
+      const call = () => {
+        timeout = setTimeout(() => {
+          const osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.type = 'sine';
+          const base = 1900 + Math.random() * 700;
+          osc.frequency.setValueAtTime(base, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(base * .72, ctx.currentTime + .32);
+          gain.gain.setValueAtTime(0, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(.028, ctx.currentTime + .07);
+          gain.gain.exponentialRampToValueAtTime(.0001, ctx.currentTime + .45);
+          osc.connect(gain); gain.connect(master); osc.start(); osc.stop(ctx.currentTime + .5);
+          call();
+        }, 5000 + Math.random() * 9000);
+      };
+      call();
+      nodes.push({stop: () => clearTimeout(timeout)});
+    }
+    if (id === 'space') {
+      // Slow sine drones with a faint shimmer: a calm pad, no rhythm, no attack.
+      [[110, .085], [164.8, .055], [220, .04], [329.6, .022]].forEach(([freq, drone], index) => {
+        const {gain: pad} = tone(freq, drone, index * 4 - 6);
+        lfo(pad.gain, .05 + index * .03, drone * .5);
+        pad.connect(master);
+      });
+      const {filter} = filtered('highpass', 5200, 6);
+      const shimmer = ctx.createGain(); shimmer.gain.value = .015;
+      filter.connect(shimmer); shimmer.connect(master);
+      lfo(shimmer.gain, .11, .009);
+    }
+    if (id === 'fire') {
+      // Warm low body plus gentle crackles; pops stay small and quiet.
+      const {filter} = filtered('lowpass', 320, 5);
+      const body = ctx.createGain(); body.gain.value = .5; filter.connect(body); body.connect(master);
+      lfo(body.gain, .16, .1);
+      let timeout = 0;
+      const crackle = () => {
+        timeout = setTimeout(() => {
+          const osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(700 + Math.random() * 900, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(140, ctx.currentTime + .06);
+          gain.gain.setValueAtTime(.05 + Math.random() * .03, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(.0001, ctx.currentTime + .1);
+          osc.connect(gain); gain.connect(master); osc.start(); osc.stop(ctx.currentTime + .12);
+          crackle();
+        }, 250 + Math.random() * 700);
+      };
+      crackle();
+      nodes.push({stop: () => clearTimeout(timeout)});
+    }
+    if (id === 'ocean') {
+      const {filter} = filtered('lowpass', 700, 6);
+      const surf = ctx.createGain(); surf.gain.value = .5; filter.connect(surf); surf.connect(master);
+      // Breathing swell: one slow LFO on level, another on brightness.
+      lfo(surf.gain, 1 / 9, .22);
+      lfo(filter.frequency, 1 / 9, 220);
+    }
+    nodes.forEach(node => node.start && node.start());
+    return () => nodes.forEach(node => node.stop && node.stop());
   }
 
   function mountSound(host) {
-    const saved = Storage.get('ef_ambience', {}) || {};
+    const saved = Storage.get(AMBIENCE_KEY, {}) || {};
     const valid = Object.values(soundGroups).some(items => own(items, saved.sound));
     const prefs = {
+      // Sound never autostarts: a fresh page load always begins silent.
+      enabled: false,
       sound: valid ? saved.sound : 'rain',
-      volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(100, saved.volume)) : 35
+      volume: Number.isFinite(saved.volume) ? Math.max(0, Math.min(100, saved.volume)) : 40
     };
-    host.innerHTML = '<h3>Фоновые звуки</h3><p>Выбери звук для учёбы. Он включится только по твоему нажатию.</p>'
-      + '<div class="flow-controls"><label>Звук <select id="flowSound">'
-      + Object.entries(soundGroups).map(([group, items]) => '<optgroup label="' + group + '">'
-        + Object.entries(items).map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('')
-        + '</optgroup>').join('')
-      + '</select></label><button type="button" class="xo" id="flowSoundToggle">Включить звук</button></div>'
-      + '<label class="flow-slider">Громкость <input type="range" id="flowSoundVolume" min="0" max="100" value="' + prefs.volume + '"></label>'
+    const peak = () => (prefs.volume / 100) * .6;
+    const soundNames = Object.entries(soundGroups).flatMap(([, items]) => Object.entries(items));
+    host.innerHTML = '<p>Тихий фон для учёбы. Включается только по твоему нажатию.</p>'
+      + '<div class="flow-sound-list" role="radiogroup" aria-label="Саундскейп">'
+      + soundNames.map(([id, name]) =>
+        `<button type="button" role="radio" aria-checked="false" data-sound="${id}" class="flow-sound-item">${name}</button>`).join('')
+      + '</div>'
+      + '<div class="flow-controls"><button type="button" class="xo" id="flowSoundToggle">Включить</button>'
+      + `<label class="flow-sound-volume">Громкость <input type="range" id="flowSoundVolume" min="0" max="100" value="${prefs.volume}"></label></div>`
       + '<p role="status" id="flowSoundStatus"></p>';
-    const select = host.querySelector('select'), volume = host.querySelector('input'), button = host.querySelector('button');
+    const buttons = [...host.querySelectorAll('[data-sound]')];
+    const toggle = host.querySelector('#flowSoundToggle');
+    const volume = host.querySelector('#flowSoundVolume');
     const status = host.querySelector('[role=status]');
-    select.value = prefs.sound;
-    let context, source, gain;
+    let context, master, stopCurrent = null;
+    const save = () => Storage.set(AMBIENCE_KEY, prefs);
+    const mark = () => {
+      for (const button of buttons) {
+        const on = prefs.enabled && button.dataset.sound === prefs.sound;
+        button.setAttribute('aria-checked', String(on));
+        button.classList.toggle('on', on);
+      }
+      toggle.textContent = prefs.enabled ? 'Выключить' : 'Включить';
+      toggle.setAttribute('aria-pressed', String(prefs.enabled));
+      status.textContent = prefs.enabled
+        ? 'Играет: ' + soundNames.find(([id]) => id === prefs.sound)[1] : '';
+    };
     function stop() {
-      if (source) { try { source.stop(); } catch (e) {} try { source.disconnect(); } catch (e) {} source = null; }
-      button.textContent = 'Включить звук';
-      button.setAttribute('aria-pressed', 'false');
-      status.textContent = '';
+      if (master && context) {
+        // Fade out first; nodes stop after the fade so the end never clicks.
+        master.gain.setTargetAtTime(0, context.currentTime, .18);
+      }
+      const current = stopCurrent; stopCurrent = null;
+      if (current) setTimeout(() => { try { current(); } catch (e) {} }, 550);
+      if (prefs.enabled) { prefs.enabled = false; save(); }
     }
-    async function play() {
-      button.disabled = true;
-      try {
-        const Audio = window.AudioContext || window.webkitAudioContext;
-        if (!Audio) throw new Error('no audio');
-        context = context || new Audio();
-        await context.resume();
-        stop();
-        gain = gain || context.createGain();
-        gain.disconnect();
-        gain.connect(context.destination);
-        gain.gain.value = prefs.volume / 100 * .55;
-        source = context.createBufferSource();
-        source.buffer = makeSound(context, prefs.sound);
-        source.loop = true;
-        source.connect(gain);
-        source.start();
-        button.setAttribute('aria-pressed', 'true');
-        button.textContent = 'Выключить звук';
-        status.textContent = 'Воспроизводится: ' + select.selectedOptions[0].textContent;
-      } catch { stop(); status.textContent = 'Браузер не смог включить звук. Попробуй ещё раз.'; }
-      finally { button.disabled = false; }
+    function play() {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) throw new Error('no audio');
+      context = context || new Audio();
+      if (context.state === 'suspended') context.resume().catch(() => {});
+      const previous = stopCurrent; stopCurrent = null;
+      if (previous) { try { previous(); } catch (e) {} }
+      master = master || context.createGain();
+      master.disconnect(); master.connect(context.destination);
+      master.gain.cancelScheduledValues(context.currentTime);
+      const stopScape = buildSoundscape(context, master, prefs.sound, peak());
+      stopCurrent = () => { stopScape(); try { master.disconnect(); } catch (e) {} };
     }
-    button.setAttribute('aria-pressed', 'false');
-    button.onclick = () => source ? stop() : play();
-    select.onchange = () => { prefs.sound = select.value; Storage.set('ef_ambience', prefs); if (source) play(); };
+    function setEnabled(on) {
+      if (on) {
+        try { play(); prefs.enabled = true; save(); }
+        catch (e) { status.textContent = 'Браузер не смог включить звук. Попробуй ещё раз.'; prefs.enabled = false; }
+      } else stop();
+      mark();
+    }
+    toggle.onclick = () => setEnabled(!prefs.enabled);
+    buttons.forEach(button => button.onclick = () => {
+      if (button.dataset.sound === prefs.sound && prefs.enabled) return setEnabled(false);
+      prefs.sound = button.dataset.sound;
+      save();
+      if (prefs.enabled) play(); else setEnabled(true);
+      mark();
+    });
     volume.oninput = () => {
       prefs.volume = Number(volume.value);
-      if (gain) gain.gain.setTargetAtTime(prefs.volume / 100 * .55, context.currentTime, .03);
-      Storage.set('ef_ambience', prefs);
+      if (master && context && prefs.enabled)
+        master.gain.setTargetAtTime(peak(), context.currentTime, .06);
+      save();
     };
-    window.addEventListener('pagehide', stop);
-    return stop;
+    window.addEventListener('pagehide', () => stop());
+    mark();
+    return () => stop();
   }
 
   function navigation(app) {
@@ -192,86 +318,24 @@
     const overlay = document.getElementById('overlay');
     menu.setAttribute('aria-label', 'Открыть меню разделов');
     menu.setAttribute('aria-controls', sidebar.id);
-    const shell = document.createElement('div');
-    shell.className = 'flow-nav';
-    shell.innerHTML = '<label class="flow-search-label" for="flowNavSearch">Разделы</label>'
-      + '<input type="search" id="flowNavSearch" placeholder="Найти раздел…" aria-keyshortcuts="Control+K Meta+K">'
-      + '<div class="flow-pins" aria-label="Закреплённые разделы"></div>';
-    nav.before(shell);
-    const search = shell.querySelector('input');
-    const pinned = shell.querySelector('.flow-pins');
-    const stored = Storage.get('ef_pinned', []);
-    let ids = Array.isArray(stored) ? [...new Set(stored.filter(id => typeof id === 'string'))] : [];
     const rows = new Map();
-    const empty = document.createElement('p');
-    empty.className = 'flow-nav-empty';
-    empty.textContent = 'Разделы не найдены';
-    nav.append(empty);
-    const title = link => {
-      const copy = link.cloneNode(true);
-      copy.querySelectorAll('.badge,.badge-new').forEach(el => el.remove());
-      return copy.textContent.trim();
-    };
     function refresh() {
       const active = app.currentView || 'dashboard';
-      for (const [id, {link, mark}] of rows) {
-        const name = title(link);
-        const on = ids.includes(id);
-        mark.setAttribute('aria-pressed', String(on));
-        mark.setAttribute('aria-label', (on ? 'Открепить: ' : 'Закрепить: ') + name);
-        mark.title = mark.getAttribute('aria-label');
+      for (const [id, {link}] of rows) {
         if (id === active) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
       }
       menu.setAttribute('aria-expanded', String(sidebar.classList.contains('open')));
-      pinned.replaceChildren();
-      for (const id of ids) {
-        if (!rows.has(id)) continue;
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.textContent = title(rows.get(id).link);
-        if (id === active) item.setAttribute('aria-current', 'page');
-        item.onclick = () => go(id);
-        pinned.append(item);
-      }
-      pinned.hidden = !pinned.childElementCount;
-    }
-    function filter() {
-      const query = search.value.trim().toLocaleLowerCase();
-      let has = false;
-      for (const {row, link} of rows.values()) {
-        row.hidden = !title(link).toLocaleLowerCase().includes(query);
-        has = has || !row.hidden;
-      }
-      empty.hidden = has;
-    }
-    function go(id) {
-      search.value = '';
-      filter();
-      app.switchView(id);
-      document.querySelector('.view.active .section-title')?.focus({preventScroll:true});
     }
     function addLinks() {
       let changed = false;
       for (const link of nav.querySelectorAll(':scope > .nav-link')) {
         const id = link.dataset.view;
-        if (!id) continue;
-        const row = document.createElement('div'), mark = document.createElement('button');
-        row.className = 'flow-nav-row';
-        mark.type = 'button';
-        mark.className = 'flow-pin';
-        mark.textContent = '★';
-        mark.onclick = () => {
-          ids = ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id];
-          Storage.set('ef_pinned', ids);
-          refresh();
-        };
-        link.before(row);
-        row.append(link, mark);
-        rows.set(id, {row, link, mark});
+        if (!id || rows.has(id)) continue;
+        rows.set(id, {link});
         changed = true;
       }
-      if (changed) { filter(); refresh(); }
+      if (changed) refresh();
     }
     addLinks();
     new MutationObserver(addLinks).observe(nav, {childList:true});
@@ -285,24 +349,10 @@
       if (heading) heading.tabIndex = -1;
       refresh();
     };
-    search.oninput = filter;
-    search.onkeydown = e => {
-      if (e.key === 'Enter') {
-        const match = [...rows.entries()].find(([, data]) => !data.row.hidden);
-        if (match) go(match[0]);
-      }
-    };
     document.addEventListener('keydown', e => {
       if (e.defaultPrevented) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('.modal-overlay.active')) {
-        e.preventDefault();
-        if (menu.offsetWidth && !sidebar.classList.contains('open')) menu.click();
-        search.focus();
-        search.select();
-      }
       if (e.key === 'Escape' && !document.querySelector('.modal-overlay.active')) {
-        if (document.activeElement === search && search.value) { search.value = ''; filter(); }
-        else if (sidebar.classList.contains('open')) { overlay.click(); menu.focus(); }
+        if (sidebar.classList.contains('open')) { overlay.click(); menu.focus(); }
       }
     });
   }

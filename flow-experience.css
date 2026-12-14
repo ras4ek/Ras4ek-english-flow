@@ -1,30 +1,30 @@
 [hidden] { display: none !important; }
 .flow-nav { padding: 2px 14px 10px; }
-.flow-search-label { display: block; color: var(--text-secondary); font-size: .72rem; font-weight: 800; margin-bottom: 5px; }
 .flow-nav input, .flow-controls select, .flow-filter select, #flowVoiceEngine {
   min-width: 0; max-width: 100%; padding: 9px; border-radius: 10px;
   border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit;
 }
-.flow-nav input { width: 100%; font-size: .88rem; }
-.flow-pins { display: flex; overflow-x: auto; gap: 5px; margin-top: 8px; padding: 3px 2px; }
-.flow-pins button, .flow-pin {
-  background: var(--surface); color: var(--text-secondary); border: 1px solid var(--border);
-  border-radius: 10px; cursor: pointer; min-height: 36px;
-}
-.flow-pins button { flex: none; padding: 4px 9px; font-size: .8rem; }
-.flow-pin { color: var(--text-secondary); border-color: transparent; background: transparent; font-size: 1.05rem; }
-.flow-pin[aria-pressed=false] { opacity: .53; }
-.flow-pins [aria-current], .flow-pin[aria-pressed=true] { color: var(--accent); background: var(--accent-light); }
-.flow-nav-row { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 2px; margin-right: 2px; }
-.flow-nav-row .nav-link { min-width: 0; width: 100%; margin: 0; padding-right: 2px; }
-.flow-nav-row .nav-link:hover { transform: none; }
-.flow-nav-empty { color: var(--text-secondary); text-align: center; padding: 15px 5px; }
 .nav-links.more { mask-image: none; -webkit-mask-image: none; }
 body .mobile-header { background: var(--surface) !important; }
 body .mobile-header { background: color-mix(in srgb, var(--surface) 95%, transparent) !important; }
-/* The side menu must stay readable: it never follows the glass-transparency slider. */
-body .sidebar { background: var(--surface) !important; }
-body .sidebar { background: color-mix(in srgb, var(--surface) 97%, transparent) !important; }
+/* The side menu must stay readable: it never follows the glass-transparency slider,
+   and carries a soft accent gradient for depth. */
+body .sidebar {
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--accent) 5%, transparent) 0%,
+      transparent 26%,
+      color-mix(in srgb, var(--accent) 4%, transparent) 100%),
+    var(--surface) !important;
+}
+[data-theme="dark"] body .sidebar {
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--accent) 9%, transparent) 0%,
+      transparent 30%,
+      color-mix(in srgb, var(--accent) 7%, transparent) 100%),
+    var(--surface) !important;
+}
 body #view-dashboard .flow-home {
   display: grid; grid-template-columns: 1fr auto; align-items: end;
   text-align: left; gap: 22px; padding: clamp(20px, 4vw, 36px); margin-top: 0;
@@ -57,11 +57,100 @@ body #view-dashboard .flow-home {
   body #view-dashboard .flow-home { grid-template-columns: 1fr; gap: 12px; }
   .flow-home .flow-actions { width: 100%; }
   .flow-home .flow-actions button { flex: 1; }
-  .flow-nav-row .nav-link { min-height: 44px; }
   #flowLookDialog { max-height: 88vh !important; }
   #flowLookDialog { max-height: 88dvh !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   #bgfx i, #bgp, .ai-orb * { animation: none !important; }
+}
+
+/* ===== Ambient soundscapes (sidebar, below the nav list) ===== */
+.ef-ambient { position: relative; padding: 10px 14px 6px; border-top: 1px solid var(--border); }
+.ef-ambient-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 11px 14px; border-radius: var(--radius-sm, 16px); cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  font: inherit; font-weight: 600; font-size: .88rem;
+  transition: background .25s ease, border-color .25s ease, box-shadow .25s ease;
+}
+.ef-ambient-btn:hover { border-color: var(--accent); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 22%, transparent); }
+.ef-ambient-btn[aria-expanded="true"] { background: var(--accent-light); border-color: var(--accent); color: var(--accent); }
+.ef-ambient-panel {
+  position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 95;
+  width: min(320px, calc(100vw - 32px));
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 18px);
+  box-shadow: 0 18px 45px rgba(15, 23, 42, .16), 0 4px 14px rgba(15, 23, 42, .08);
+  padding: 16px; text-align: left;
+  transform-origin: bottom left; animation: ef-ambient-in .22s ease;
+}
+[data-theme="dark"] .ef-ambient-panel { box-shadow: 0 18px 45px rgba(0, 0, 0, .5), 0 4px 14px rgba(0, 0, 0, .35); }
+@keyframes ef-ambient-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+#flowSoundPanel p { margin: 0 0 10px; font-size: .85rem; }
+.flow-sound-list { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 10px 0 12px; }
+.flow-sound-item {
+  padding: 10px 12px; border-radius: 12px; cursor: pointer; font: inherit; font-size: .85rem; font-weight: 600;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  transition: background .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease;
+}
+.flow-sound-item:hover { border-color: var(--accent); }
+.flow-sound-item.on { background: var(--accent-light); border-color: var(--accent); color: var(--accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
+.flow-sound-volume { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .88rem; font-weight: 600; color: var(--text); flex: 1; min-width: 140px; }
+.flow-sound-volume input { flex: 1; min-width: 90px; accent-color: var(--accent); }
+@media (max-width: 768px) {
+  .ef-ambient-btn { padding: 11px 14px; }
+  .ef-ambient-panel { position: fixed; top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; z-index: 120; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-ambient-panel, .ef-ambient-btn, .flow-sound-item { animation: none !important; transition: none !important; }
+}
+
+/* ===== Cozy visual upgrade: soft depth on panels, smoother motion ===== */
+.flow-home, .stat-card, .quiz-card, .flashcard-face, .modal, .word-item, .phrase-card, .hero-card, .dash-greet {
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .05), 0 12px 32px rgba(15, 23, 42, .07);
+  transition: box-shadow .3s ease, transform .3s ease;
+}
+.stat-card:hover, .word-item:hover, .phrase-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, .07), 0 16px 40px rgba(15, 23, 42, .1);
+}
+.flow-home, .hero-card, .dash-greet {
+  background-image: linear-gradient(150deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent 55%);
+}
+[data-theme="dark"] .flow-home, [data-theme="dark"] .hero-card, [data-theme="dark"] .dash-greet {
+  background-image: linear-gradient(150deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%);
+}
+.btn-primary, .hero-btn, .level-btn, .xo {
+  transition: box-shadow .25s ease, transform .25s ease, background .25s ease, border-color .25s ease, filter .25s ease;
+}
+.btn-primary:hover, .hero-btn:hover { filter: brightness(1.05); transform: translateY(-1px); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .flow-home, .stat-card, .quiz-card, .flashcard-face, .modal, .word-item, .phrase-card, .hero-card, .dash-greet,
+  .btn-primary, .hero-btn, .level-btn, .xo { transition: none !important; }
+}
+
+/* ===== Soft gradient backgrounds: sidebar and main content =====
+   Delicate depth via CSS variables only — both themes, never fights readability.
+   Ambient photo/gradient backdrops (body.sc-*) still show through: these sit on
+   the containers, not on body. */
+.main-content {
+  background:
+    radial-gradient(1100px 520px at 85% -8%,
+      color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%),
+    radial-gradient(900px 480px at -12% 104%,
+      color-mix(in srgb, var(--accent) 5%, transparent), transparent 72%);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+[data-theme="dark"] .main-content {
+  background:
+    radial-gradient(1100px 520px at 85% -8%,
+      color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
+    radial-gradient(900px 480px at -12% 104%,
+      color-mix(in srgb, var(--accent) 8%, transparent), transparent 72%);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar, .main-content { background: none !important; }
 }

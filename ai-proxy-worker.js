@@ -19,7 +19,9 @@ export default {
     for (const m of MODELS) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 500 } }) });
+        // thinkingConfig: 2.5 models spend tokens on hidden "thinking" by default,
+        // which can eat the whole maxOutputTokens budget and return an empty answer.
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 700, thinkingConfig: { thinkingBudget: 0 } } }) });
       if (r.status === 404) continue;
       if (!r.ok) return new Response(JSON.stringify({ error: r.status }), { status: r.status === 429 ? 429 : 502, headers: { ...cors, 'Content-Type': 'application/json' } });
       const j = await r.json();

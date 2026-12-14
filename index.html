@@ -125,6 +125,33 @@ body {
 @keyframes shimmer { 0%{transform:translateX(0)} 100%{transform:translateX(100px)} }
 .goal-text { font-size: 0.8rem; color: var(--text-secondary); margin-top: 6px; text-align: right; font-weight: 600; }
 
+/* === Фаза 2: микро-сессии, слепой повтор, сопоставление, сборка фраз === */
+.blind-overlay{position:fixed;inset:0;z-index:1200;background:radial-gradient(120% 120% at 50% 0%,#101832 0%,#070b18 60%,#04060d 100%);color:#dbe2f0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+.blind-close{position:absolute;top:16px;right:16px;background:none;border:1px solid rgba(255,255,255,.15);color:#93a1bd;border-radius:12px;padding:8px 14px;font-weight:700;cursor:pointer}
+.blind-card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:34px 26px;max-width:480px;width:100%;cursor:pointer;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.blind-word{font-size:2rem;font-weight:800;letter-spacing:-.5px}
+.blind-sub{color:#8fa0c2;margin-top:6px}
+.blind-hint{color:#64759a;font-size:.85rem;margin-top:16px}
+.blind-actions{display:flex;gap:12px;margin-top:20px;width:100%;max-width:480px}
+.blind-btn{flex:1;padding:14px;border-radius:14px;font-weight:800;font-size:1rem;cursor:pointer;border:none}
+.blind-remember{background:#22c55e;color:#052012}
+.blind-forget{background:rgba(255,255,255,.08);color:#aab8d4;border:1px solid rgba(255,255,255,.12)}
+.match-cols{display:flex;gap:10px;margin-top:14px}
+.match-col{flex:1;display:flex;flex-direction:column;gap:8px}
+.match-item{padding:12px 10px;border-radius:12px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-weight:600;font-size:.95rem;transition:var(--transition)}
+.match-item.sel{border-color:var(--accent);background:var(--accent-light)}
+.match-item.done{opacity:.35;pointer-events:none}
+.match-item.bad{animation:ef-shake .3s}
+@keyframes ef-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.build-slots{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;min-height:52px;padding:12px;border:2px dashed var(--border);border-radius:14px;margin:14px 0}
+.build-slot{min-width:52px;padding:8px 12px;border-radius:10px;background:var(--accent-light);border:1px solid var(--accent);font-weight:700;cursor:pointer}
+.build-slot.empty{background:transparent;border-style:dashed;border-color:var(--border);min-width:64px}
+.build-tiles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.build-tile{padding:10px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);font-weight:700;cursor:pointer}
+.build-tile.used{opacity:.25;pointer-events:none}
+.build-tile.bad{animation:ef-shake .3s}
+.micro-timer{font-size:1.6rem;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums}
+
 .level-selector { display: flex; gap: 6px; flex-wrap: wrap; }
 .level-btn {
   padding: 8px 16px; border-radius: 24px; border: 2px solid var(--border); background: var(--bg);
@@ -704,7 +731,7 @@ img,svg,video{max-width:100%}
 #view-dashboard .dash-greet{order:-3}
 #view-dashboard>.xc{order:-2}
 @media(max-width:768px){
-.top-bar{display:grid!important;grid-template-columns:84px minmax(0,1fr);grid-template-areas:"ring stats" "goal goal" "hearts lvl";gap:12px 12px;padding:16px;align-items:center}
+.top-bar{display:grid!important;grid-template-columns:84px minmax(0,1fr);grid-template-areas:"ring stats" "goal goal" "hearts lvl" "amb amb";gap:12px 12px;padding:16px;align-items:center}
 .progress-ring-wrapper{grid-area:ring;justify-self:center;margin:0}
 .stats-mini{grid-area:stats;display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;text-align:center}
 .stats-mini>div{min-width:0}
@@ -857,6 +884,16 @@ img,svg,video{max-width:100%}
       <button class="nav-link" data-view="stats" data-i18n="stats"><svg class="nav-svg"><use href="#i-chart"/></svg> Статистика</button>
       <button class="nav-link" data-view="list" data-i18n="list"><svg class="nav-svg"><use href="#i-list"/></svg> Словарь</button>
     </div>
+    <!-- Ambient soundscapes: permanent sidebar item below the nav list -->
+    <div class="ef-ambient">
+      <button class="ef-ambient-btn" id="efAmbientBtn" type="button" aria-expanded="false" aria-controls="efAmbientPanel" title="Фоновые звуки">
+        <svg class="btn-svg" aria-hidden="true"><use href="#i-music"/></svg>
+        <span class="ef-ambient-label">Атмосфера</span>
+      </button>
+      <div class="ef-ambient-panel" id="efAmbientPanel" hidden>
+        <section id="flowSoundPanel" aria-label="Фоновые звуки"></section>
+      </div>
+    </div>
     <div class="sidebar-footer">
       <button class="btn-ghost" id="themeBtn"><svg class="btn-svg"><use href="#i-moon"/></svg> <span>Тёмная тема</span></button>
       <button class="btn-ghost" id="settingsBtn" data-i18n="settings"><svg class="btn-svg"><use href="#i-gear"/></svg> Настройки</button>
@@ -961,12 +998,15 @@ img,svg,video{max-width:100%}
     <!-- QUIZ -->
     <section class="view" id="view-quiz">
       <h2 class="section-title"><span data-i18n="t_quiz">Тесты</span></h2>
-      <p class="section-desc"><span data-i18n="d_quiz">Выбирай режим. Ошибки отнимают ❤️ жизни, но восстанавливаются со временем.</span></p>
+      <p class="section-desc"><span data-i18n="d_quiz">Выбирай режим. Ошибки — просто подсказка, что слово встретится снова. Сердечки восстанавливаются со временем.</span></p>
       <div class="quiz-modes">
         <button class="quiz-mode active" data-mode="en-ru">EN → RU</button>
         <button class="quiz-mode" data-mode="ru-en">RU → EN</button>
         <button class="quiz-mode" data-mode="audio">Аудио</button>
         <button class="quiz-mode" data-mode="type">Печать</button>
+        <button class="quiz-mode" data-mode="match">Сопоставление</button>
+        <button class="quiz-mode" data-mode="build">Сборка фраз</button>
+        <button class="quiz-mode" data-mode="dictation">Диктант</button>
         <button class="quiz-mode" data-mode="grammar">Грамматика</button>
       </div>
       <div class="quiz-card" id="quizCard">
@@ -980,6 +1020,7 @@ img,svg,video{max-width:100%}
           <input type="text" class="type-input" id="typeInput" placeholder="Введите ответ..." autocomplete="off">
           <button class="btn-primary" id="typeSubmit">Проверить</button>
         </div>
+        <div id="quizExtra"></div>
       </div>
       <div class="quiz-feedback hidden" id="quizFeedback"></div>
       <button class="btn-primary btn-next" id="quizNext"><span data-i18n="quizNext">Следующий вопрос →</span></button>
@@ -1085,6 +1126,7 @@ img,svg,video{max-width:100%}
           <div class="listen-bar"></div>
         </div>
         <button class="btn-primary" id="listenPlay"><svg class="btn-svg" style="vertical-align:-4px"><use href="#i-play"/></svg> <span data-i18n="play">Воспроизвести</span></button>
+        <button class="btn-audio" id="listenSlow" style="margin-left:8px" title="Медленно">0.5×</button>
         <div class="quiz-type" style="margin-top:20px">
           <input type="text" class="type-input" id="listenInput" placeholder="Напиши услышанное..." autocomplete="off" data-i18n-ph="listenPh">
           <button class="btn-primary" id="listenCheck"><span data-i18n="wbCheck">Проверить</span></button>
@@ -1101,6 +1143,10 @@ img,svg,video{max-width:100%}
       <div class="quiz-card" style="text-align:center">
         <div class="quiz-word" id="pronWord">Opportunity</div>
         <div class="quiz-prompt" id="pronPrompt">[ˌɒpəˈtjuːnɪti]</div>
+        <div class="xg" style="justify-content:center;margin:6px 0 14px">
+          <button class="btn-icon" id="pronListen" title="Послушать" style="width:40px;height:40px"><svg class="btn-svg" style="width:18px;height:18px"><use href="#i-volume"/></svg></button>
+          <button class="btn-icon" id="pronSlow" title="Медленно" style="width:40px;height:40px;font-size:.7rem;font-weight:800">0.5×</button>
+        </div>
         <button class="mic-btn" id="micBtn" aria-label="Микрофон"><svg class="btn-svg" style="width:36px;height:36px"><use href="#i-mic"/></svg></button>
         <div id="pronResult" style="margin-top:16px;font-weight:700"></div>
         <button class="btn-primary" id="pronNext" style="margin-top:20px">Другое слово →</button>
@@ -1118,6 +1164,7 @@ img,svg,video{max-width:100%}
     <section class="view" id="view-review">
       <h2 class="section-title"><span data-i18n="t_review">Слова на повторение</span></h2>
       <p class="section-desc"><span data-i18n="d_review">Алгоритм интервального повторения подскажет, что пора повторить.</span></p>
+      <div id="reviewActions" style="margin-bottom:16px"></div>
       <div class="review-list" id="reviewList"></div>
     </section>
 
@@ -1136,6 +1183,8 @@ img,svg,video{max-width:100%}
         <div class="stat-card"><div class="stat-value" id="statLearned">0</div><div class="stat-label">Изучено</div></div>
         <div class="stat-card"><div class="stat-value" id="statMastered">0</div><div class="stat-label">Закреплено</div></div>
         <div class="stat-card"><div class="stat-value" id="statStreak">0</div><div class="stat-label">Дней подряд</div></div>
+        <div class="stat-card"><div class="stat-value" id="statBestStreak">0</div><div class="stat-label">Лучшая серия</div></div>
+        <div class="stat-card"><div class="stat-value" id="statLevel">1</div><div class="stat-label">Уровень</div></div>
       </div>
       <div class="chart-container"><h3>Активность за 7 дней</h3><canvas id="activityChart" width="600" height="200"></canvas></div>
       <div class="chart-container"><h3>Распределение по уровням SRS</h3><canvas id="srsChart" width="600" height="200"></canvas></div>
@@ -2897,7 +2946,13 @@ const ACHIEVEMENTS = [
   { id: "early", icon: "🌅", name: "Жаворонок", desc: "Занимайся до 8:00" },
   { id: "export", icon: "💾", name: "Архивариус", desc: "Экспортируй данные" },
   { id: "biblio", icon: "📖", name: "Литератор", desc: "Выучи все 20 слов книжного словаря" },
-  { id: "dark", icon: "🦇", name: "Тёмная сторона", desc: "Включи тёмную тему" }
+  { id: "dark", icon: "🦇", name: "Тёмная сторона", desc: "Включи тёмную тему" },
+  // Фаза 2: мягкая мотивация за новые привычки
+  { id: "p2blind", icon: "🌙", name: "Полуночник", desc: "Заверши слепое повторение" },
+  { id: "p2micro", icon: "⏱️", name: "Три минуты", desc: "Заверши микро-сессию" },
+  { id: "p2match", icon: "🧩", name: "Пазл", desc: "Найди 5 пар в сопоставлении" },
+  { id: "p2build", icon: "🔨", name: "Строитель фраз", desc: "Собери первую фразу" },
+  { id: "p2ear", icon: "👂", name: "Абсолютный слух", desc: "10 верных диктантов" }
 ];
 
 
@@ -3227,8 +3282,17 @@ class SRS {
   static review(id, grade) {
     const s = Storage.getSRS(); let st = s[id] || { level: 0, nextReview: null, reviewCount: 0, correctCount: 0, lastReviewed: null };
     st.reviewCount++; st.lastReviewed = Date.now();
+    // Фаза 2: «Сложно» (1) закрепляет уровень и повторяет через полинтервала, не продвигая слово.
+    if (grade === 1) {
+      const mins = this.INTERVALS[st.level] * 0.5 || 0.5;
+      st.nextReview = Date.now() + mins * 60 * 1000;
+      s[id] = st; Storage.setSRS(s); return st;
+    }
     if (grade === 0) { st.level = 0; st.nextReview = Date.now() + 60 * 1000; }
-    else { const was = st.level; st.level = Math.min(st.level + 1, 3); let mins = this.INTERVALS[st.level]; if (was >= 3) { st.mast = (st.mast || 0) + 1; mins = [7, 14, 30, 60][Math.min(st.mast - 1, 3)] * 1440; } st.nextReview = Date.now() + mins * 60 * 1000; if (grade >= 2) st.correctCount++; }
+    else { const was = st.level; st.level = Math.min(st.level + 1, 3); let mins = this.INTERVALS[st.level]; if (was >= 3) { st.mast = (st.mast || 0) + 1; mins = [7, 14, 30, 60][Math.min(st.mast - 1, 3)] * 1440; }
+      // Лёгкий разброс ±10% против «пачек» повторов в один день.
+      mins *= 0.9 + Math.random() * 0.2;
+      st.nextReview = Date.now() + mins * 60 * 1000; if (grade >= 2) st.correctCount++; }
     s[id] = st; Storage.setSRS(s); return st;
   }
   static isDue(id) { const st = this.getState(id); return !st.nextReview || Date.now() >= st.nextReview; }
@@ -3273,6 +3337,7 @@ class Stats {
     stats.daily[today].sessions++; Storage.setStats(stats); return stats;
   }
   static getToday() { const today = LD(); return Storage.getStats().daily[today] || { correct: 0, total: 0 }; }
+  static getBestStreak() { const stats = Storage.getStats(); if (!stats.bestStreak || stats.streak > stats.bestStreak) { stats.bestStreak = stats.streak; Storage.setStats(stats); } return stats.bestStreak || 0; }
   static getLast7() { const stats = Storage.getStats(); const days = []; for (let i = 6; i >= 0; i--) { const d = new Date(Date.now() - i * 86400000); const k = LD(d); const data = stats.daily[k] || { correct: 0, total: 0 }; days.push({ label: d.toLocaleDateString('ru-RU', { weekday: 'short' }), correct: data.correct, total: data.total }); } return days; }
   static getDist(words) { const dist = [0, 0, 0, 0]; words.forEach(w => dist[SRS.getLevel(w.id)]++); return dist; }
 }
@@ -3342,6 +3407,32 @@ class Achievements {
 }
 
 // ==================== APP ====================
+// Similarity of two words, 0..1 (Levenshtein distance over the longer length).
+// Used to grade pronunciation: how close what the recognizer heard is to the target.
+function efWordSim(a, b) {
+  a = (a || '').replace(/[^a-z' -]/g, ''); b = (b || '').replace(/[^a-z' -]/g, '');
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return Math.max(0, 1 - prev[b.length] / Math.max(a.length, b.length));
+}
+
+// Pronunciation score: best similarity over the whole utterance and any
+// n-word window of it, so extra words around the target do not penalize it.
+function efPronScore(said, target) {
+  let s = efWordSim(said, target);
+  const ws = (said || '').split(/\s+/).filter(Boolean), n = target.split(/\s+/).length;
+  for (let i = 0; i + n <= ws.length; i++) s = Math.max(s, efWordSim(ws.slice(i, i + n).join(' '), target));
+  return s;
+}
+
 class App {
   constructor() {
     this.allWords = [...ALL_WORDS];
@@ -3557,6 +3648,11 @@ class App {
     // Pronunciation
     document.getElementById('micBtn').addEventListener('click', () => this.togglePronunciation());
     document.getElementById('pronNext').addEventListener('click', () => this.nextPronunciation());
+    document.getElementById('pronListen').addEventListener('click', () => this.speak(this.words[this.pronIndex].word));
+    document.getElementById('pronSlow').addEventListener('click', () => this.speakSlow(this.words[this.pronIndex].word));
+
+    // Listening slow replay
+    document.getElementById('listenSlow').addEventListener('click', () => this.speakSlow(PHRASES[this.listenIndex].en));
 
     // List
     let searchT = null;
@@ -3569,6 +3665,7 @@ class App {
   levelName(lvl) { return { all: 'Все уровни', beginner: 'A1-A2 (только начальный)', intermediate: 'B1-B2 (только средний)', advanced: 'C1+ (только продвинутый)' }[lvl] || lvl; }
 
   switchView(view) {
+    if (this.microTimer) { clearInterval(this.microTimer); this.microTimer = null; }
     if (this.ivSprintState && this.ivSprintState.timer) { clearInterval(this.ivSprintState.timer); this.ivSprintState = null; }
     if (this.wbSprint && this.wbSprint.active) { clearInterval(this.wbSprint.timer); this.wbSprint = null; }
     const __viewChanged = this.currentView !== view;
@@ -3952,11 +4049,12 @@ class App {
     PHRASES.forEach(p => {
       const card = document.createElement('div'); card.className = 'phrase-card';
       card.innerHTML = `
-        <div class="phrase-header"><span class="phrase-en">${p.en}</span><button class="btn-icon" style="width:40px;height:40px"></button></div>
+        <div class="phrase-header"><span class="phrase-en">${p.en}</span><span style="display:inline-flex;gap:6px"><button class="btn-icon ph-slow" title="Медленно" style="width:40px;height:40px;font-size:.7rem;font-weight:800">0.5×</button><button class="btn-icon ph-play" style="width:40px;height:40px"></button></span></div>
         <div class="phrase-ru">${p.ru}</div>
         <div class="phrase-example">«${p.example}»</div>
       `;
-      card.querySelector('.btn-icon').addEventListener('click', (e) => { e.stopPropagation(); this.speak(p.en); });
+      card.querySelector('.ph-play').addEventListener('click', (e) => { e.stopPropagation(); this.speak(p.en); });
+      card.querySelector('.ph-slow').addEventListener('click', (e) => { e.stopPropagation(); this.speakSlow(p.en); });
       card.addEventListener('click', () => this.speak(p.en));
       container.appendChild(card);
     });
@@ -4106,10 +4204,154 @@ class App {
       body.innerHTML = `<div class="quiz-word">${this.currentQuiz.translation}</div><div class="quiz-prompt">Напишите на английском</div>`;
       document.getElementById('quizOptions').classList.add('hidden');
       document.getElementById('quizTypeArea').classList.remove('hidden');
+      document.getElementById('quizExtra').innerHTML = '';
       setTimeout(() => document.getElementById('typeInput').focus(), 100);
+    } else if (this.quizMode === 'match') {
+      this.generateMatch();
+    } else if (this.quizMode === 'build') {
+      this.generateBuild();
+    } else if (this.quizMode === 'dictation') {
+      this.generateDictation();
     } else if (this.quizMode === 'grammar') {
       this.generateGrammarQuiz();
     }
+  }
+  // ===== Фаза 2: новые типы упражнений =====
+  generateMatch() {
+    const pool = this.words; const extra = document.getElementById('quizExtra');
+    document.getElementById('quizOptions').innerHTML = '';
+    const picked = [];
+    const seen = new Set();
+    while (picked.length < 5 && seen.size < pool.length) {
+      const w = pool[efNext('match:' + (this.currentLevel || 'all'), pool.length)];
+      if (seen.has(w.id)) continue; seen.add(w.id);
+      if (picked.some(p => p.translation === w.translation)) continue;
+      picked.push(w);
+    }
+    if (picked.length < 3) { extra.innerHTML = '<p class="section-desc">Нужно больше слов с разными переводами.</p>'; return; }
+    this.currentQuiz = { word: picked[0].word, translation: picked[0].translation, category: 'Сопоставление', id: picked[0].id };
+    this.matchState = { pairs: picked.map(w => ({ en: w.word, ru: w.translation })), selEn: null, selRu: null, left: picked.length, locked: false };
+    document.getElementById('quizCat').textContent = 'Сопоставление';
+    document.getElementById('quizBody').innerHTML = '<div class="quiz-prompt">Соедини английские слова с переводами</div>';
+    extra.innerHTML = '<div class="match-cols"><div class="match-col" id="mEn"></div><div class="match-col" id="mRu"></div></div>';
+    const ens = picked.slice().sort(() => Math.random() - 0.5), rus = picked.slice().sort(() => Math.random() - 0.5);
+    ens.forEach((w, i) => {
+      const b = document.createElement('button'); b.className = 'match-item'; b.textContent = w.word; b.dataset.en = w.word;
+      b.addEventListener('click', () => this.matchPick('en', b, w.translation));
+      document.getElementById('mEn').appendChild(b);
+    });
+    rus.forEach((w, i) => {
+      const b = document.createElement('button'); b.className = 'match-item'; b.textContent = w.translation; b.dataset.ru = w.translation;
+      b.addEventListener('click', () => this.matchPick('ru', b, w.translation));
+      document.getElementById('mRu').appendChild(b);
+    });
+  }
+  matchPick(side, btn, ru) {
+    const st = this.matchState; if (!st || st.locked) return;
+    if (side === 'en') { st.selEn = { btn, ru }; btn.classList.add('sel'); document.querySelectorAll('#mEn .match-item').forEach(x => { if (x !== btn) x.classList.remove('sel'); }); }
+    else st.selRu = { btn, ru };
+    if (st.selEn && st.selRu) {
+      st.locked = true;
+      const ok = st.selEn.ru === st.selRu.ru;
+      setTimeout(() => {
+        if (ok) {
+          st.selEn.btn.classList.add('done'); st.selRu.btn.classList.add('done');
+          st.left--; playSuccess(); Stats.addXP(5); this.updateXP();
+          this.quizStats.correct++; Stats.bump(1, 1); SRS.review(this.currentQuiz.id, 2);
+          const fb = document.getElementById('quizFeedback'); fb.classList.remove('hidden', 'correct', 'wrong'); fb.classList.add('correct'); fb.textContent = '✅ Пара найдена!';
+          document.getElementById('quizCounter').textContent = `${this.quizStats.correct} / ${this.quizStats.total}`;
+          if (st.left === 0) { fireConfetti(); this.speak(this.currentQuiz.word); Achievements.check('p2match'); }
+        } else {
+          st.selEn.btn.classList.remove('sel'); st.selRu.btn.classList.add('bad');
+          setTimeout(() => st.selRu.btn && st.selRu.btn.classList.remove('bad'), 350);
+          playError(); Stats.loseHeart(); this.updateHearts();
+          this.quizStats.total++; Stats.bump(0, 1); SRS.review(this.currentQuiz.id, 0);
+          const fb = document.getElementById('quizFeedback'); fb.classList.remove('hidden', 'correct', 'wrong'); fb.classList.add('wrong'); fb.textContent = '❌ Не та пара. Попробуй ещё.';
+          document.getElementById('quizCounter').textContent = `${this.quizStats.correct} / ${this.quizStats.total}`;
+        }
+        st.selEn = st.selRu = null; st.locked = false;
+        this.updateProgress(); this.renderReviewBadge(); this.updateGoal();
+      }, 250);
+    }
+  }
+  generateBuild() {
+    const pool = this.words.filter(w => w.example && w.example.split(' ').length >= 3 && w.example.split(' ').length <= 7);
+    const extra = document.getElementById('quizExtra');
+    if (pool.length < 2) { document.getElementById('quizBody').innerHTML = '<div class="quiz-prompt">Нужны примеры предложений в словаре.</div>'; return; }
+    const w = pool[efNext('build:' + (this.currentLevel || 'all'), pool.length)];
+    this.currentQuiz = { word: w.word, translation: w.translation, category: 'Сборка фраз', id: w.id, buildExample: w.example };
+    const words = w.example.replace(/[.?!]$/, '').split(/\s+/);
+    this.buildState = { words, built: [], locked: false };
+    document.getElementById('quizCat').textContent = 'Сборка фраз';
+    document.getElementById('quizBody').innerHTML = `<div class="quiz-prompt">Собери фразу: «${w.translation}»</div>`;
+    document.getElementById('quizOptions').innerHTML = '';
+    extra.innerHTML = '<div class="build-slots" id="bSlots"></div><div class="build-tiles" id="bTiles"></div><div style="text-align:center;margin-top:14px"><button class="btn-primary" id="bCheck">Проверить</button></div>';
+    this.renderBuild();
+    document.getElementById('bCheck').addEventListener('click', () => this.checkBuild());
+  }
+  renderBuild() {
+    const st = this.buildState;
+    document.getElementById('bSlots').innerHTML = st.words.map((_, i) => st.built[i]
+      ? `<span class="build-slot" data-i="${i}">${st.built[i]}</span>`
+      : '<span class="build-slot empty"></span>').join('');
+    document.getElementById('bTiles').innerHTML = '';
+    // Дубликаты слова в примере получают свою плитку на каждое вхождение —
+    // плитка гаснет, когда все её «копии» уже поставлены в слоты.
+    st.words.forEach(word => {
+      const usedCount = st.built.filter(x => x === word).length;
+      const totalCount = st.words.filter(x => x === word).length;
+      const b = document.createElement('button'); b.className = 'build-tile' + (usedCount >= totalCount ? ' used' : ''); b.textContent = word;
+      b.addEventListener('click', () => {
+        if (st.locked || st.built.length >= st.words.length) return;
+        b.classList.add('used');
+        st.built.push(word); playClick(); this.renderBuild();
+      });
+      document.getElementById('bTiles').appendChild(b);
+    });
+    document.querySelectorAll('#bSlots .build-slot[data-i]').forEach(s => s.addEventListener('click', () => {
+      const i = +s.dataset.i; if (st.locked || i >= st.built.length) return;
+      st.built.splice(i, 1); this.renderBuild();
+    }));
+  }
+  checkBuild() {
+    const st = this.buildState; if (!st || st.locked) return; st.locked = true;
+    this.quizStats.total++;
+    const fb = document.getElementById('quizFeedback');
+    const ok = st.built.join(' ').toLowerCase() === st.words.join(' ').toLowerCase();
+    fb.classList.remove('hidden', 'correct', 'wrong');
+    if (ok) {
+      fb.classList.add('correct'); fb.textContent = '✅ Фраза собрана! +' + st.words.length * 3 + ' XP';
+      this.quizStats.correct++; Stats.bump(1, 1); SRS.review(this.currentQuiz.id, 2);
+      Stats.addXP(st.words.length * 3); this.updateXP(); playSuccess(); this.speak(st.words.join(' '));
+      Achievements.check('p2build');
+    } else {
+      fb.classList.add('wrong'); fb.textContent = `❌ Почти! Правильно: «${st.words.join(' ')}»`;
+      this.rememberMistake(); Stats.bump(0, 1); SRS.review(this.currentQuiz.id, 0); playError();
+    }
+    document.getElementById('quizCounter').textContent = `${this.quizStats.correct} / ${this.quizStats.total}`;
+    this.updateProgress(); this.renderReviewBadge(); this.updateGoal();
+  }
+  generateDictation() {
+    const pool = this.words.filter(w => w.word && w.word.length > 2);
+    const extra = document.getElementById('quizExtra');
+    const w = pool[efNext('dict:' + (this.currentLevel || 'all'), pool.length)];
+    this.currentQuiz = { word: w.word, translation: w.translation, category: 'Диктант', id: w.id, dictEx: w.example || '' };
+    document.getElementById('quizCat').textContent = 'Диктант';
+    document.getElementById('quizBody').innerHTML = `<div class="quiz-prompt">Прослушай и запиши слово</div><div style="text-align:center;margin:10px 0"><button class="btn-audio" id="dPlay"><svg class="btn-svg"><use href="#i-play"/></svg> Прослушать</button></div>`;
+    document.getElementById('quizOptions').innerHTML = '';
+    document.getElementById('quizTypeArea').classList.remove('hidden');
+    extra.innerHTML = `<div style="text-align:center;font-size:.85rem;color:var(--text-secondary);margin-top:10px" id="dHint"></div>`;
+    document.getElementById('dPlay').addEventListener('click', () => this.speak(w.word));
+    const typeInput = document.getElementById('typeInput');
+    typeInput.value = '';
+    setTimeout(() => { document.getElementById('typeInput').focus(); this.speak(w.word); }, 200);
+    document.getElementById('dHint').textContent = 'Подсказка: ' + w.word.length + ' букв, начинается на «' + w.word[0].toUpperCase() + '…»';
+  }
+  finishDictation(isCorrect) {
+    const w = this.currentQuiz;
+    const dHint = document.getElementById('dHint');
+    if (dHint && !isCorrect) dHint.innerHTML = `Слово: <b>${w.word}</b> — ${w.translation}`;
+    if (isCorrect) this.speak(w.word);
   }
   generateGrammarQuiz() {
     const topics = GRAMMAR_TOPICS.filter(t => this.currentLevel === 'all' || (this.currentLevel === 'beginner' && t.level === 'A1') || (this.currentLevel === 'intermediate' && ['A2', 'B1'].includes(t.level)) || (this.currentLevel === 'advanced' && ['B2', 'C1'].includes(t.level)));
@@ -4171,8 +4413,9 @@ class App {
     const input = document.getElementById('typeInput').value.trim().toLowerCase();
     const correct = (this.currentQuiz.word || '').toLowerCase();
     const isCorrect = input === correct;
+    if (this.quizMode === 'dictation') this.finishDictation(isCorrect);
     const fb = document.getElementById('quizFeedback'); fb.classList.remove('hidden', 'correct', 'wrong');
-    if (isCorrect) { fb.classList.add('correct'); fb.textContent = '✅ Правильно! +15 XP'; this.quizStats.correct++; Stats.bump(1, 1); SRS.review(this.currentQuiz.id || 'type', 2); playSuccess(); vibrate(50); Stats.addXP(15); this.updateXP(); }
+    if (isCorrect) { fb.classList.add('correct'); fb.textContent = '✅ Правильно! +15 XP'; this.quizStats.correct++; Stats.bump(1, 1); SRS.review(this.currentQuiz.id || 'type', 2); playSuccess(); vibrate(50); Stats.addXP(15); this.updateXP(); if (this.quizMode === 'dictation') this.dictCorrect = (this.dictCorrect || 0) + 1; if (this.quizMode === 'dictation' && this.dictCorrect >= 10) Achievements.check('p2ear'); }
     else { fb.classList.add('wrong'); fb.textContent = `❌ Неправильно. Правильно: ${this.currentQuiz.word}`; this.rememberMistake(); Stats.bump(0, 1); SRS.review(this.currentQuiz.id || 'type', 0); playError(); Stats.loseHeart(); this.updateHearts(); vibrate([50, 50, 50]); }
     document.getElementById('quizCounter').textContent = `${this.quizStats.correct} / ${this.quizStats.total}`;
     this.updateProgress(); this.renderReviewBadge(); this.updateGoal();
@@ -4206,10 +4449,23 @@ class App {
     } else {
       fb.classList.add('wrong'); fb.textContent = `Было: "${PHRASES[this.listenIndex].en}"`;
       playError(); vibrate([50, 50, 50]);
+      this.speakSlow(PHRASES[this.listenIndex].en);
     }
     const nextBtn = document.getElementById('listenNext');
     nextBtn.classList.remove('hidden');
     setTimeout(() => nextBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 150);
+  }
+
+  // Slow replay via plain speechSynthesis: the shared EFVoice engine has no rate control.
+  speakSlow(text) {
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US'; u.rate = 0.55;
+      const en = window.speechSynthesis.getVoices().filter(v => v.lang && v.lang.startsWith('en'));
+      if (en.length) u.voice = en[0];
+      speechSynthesis.speak(u);
+    } catch (e) { try { this.speak(text); } catch (e2) {} }
   }
 
   // ========== PRONUNCIATION ==========
@@ -4229,24 +4485,38 @@ class App {
     const mic = document.getElementById('micBtn');
     if (mic.classList.contains('recording')) { mic.classList.remove('recording'); return; }
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const rec = new SpeechRecognition(); rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
+    const rec = new SpeechRecognition(); rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 4;
     mic.classList.add('recording');
+    const result = document.getElementById('pronResult');
+    result.textContent = 'Слушаю…'; result.style.color = 'var(--text-secondary)';
     rec.onresult = (e) => {
       mic.classList.remove('recording');
-      const said = e.results[0][0].transcript.toLowerCase().trim();
       const target = this.words[this.pronIndex].word.toLowerCase();
-      const result = document.getElementById('pronResult');
-      if (said === target || said.includes(target) || target.includes(said)) {
-        result.textContent = ' Отличное произношение! +15 XP'; result.style.color = 'var(--success)';
+      // Among up to 4 recognition alternatives pick the one closest to the target:
+      // the first alternative often garbles one sound while another nails it.
+      let best = '';
+      for (let i = 0; i < e.results[0].length; i++) {
+        const alt = (e.results[0][i].transcript || '').toLowerCase().trim();
+        if (!best || efPronScore(alt, target) > efPronScore(best, target)) best = alt;
+      }
+      const score = Math.round(efPronScore(best, target) * 100);
+      if (score >= 85) {
+        result.innerHTML = `✅ Отлично! «${target}» — как надо. +15 XP`; result.style.color = 'var(--success)';
         playSuccess(); vibrate(50); Stats.addXP(15); this.updateXP();
         const stats = Storage.getStats(); stats.pronounced = (stats.pronounced || 0) + 1; Storage.setStats(stats);
         if (stats.pronounced >= 10) Achievements.check('speaker');
+      } else if (score >= 55) {
+        result.innerHTML = `🟡 Почти! Слышу «${best}», а нужно «${target}». Говори чуть медленнее и чётче`; result.style.color = 'var(--warning)';
+        playError(); vibrate([30, 30]);
       } else {
-        result.textContent = ` Слышно: "${said}" — попробуй ещё`; result.style.color = 'var(--warning)';
+        result.innerHTML = `🔴 Слышу «${best || '…'}», а нужно «${target}». Послушай слово 🔊 или 0.5× и повтори`; result.style.color = 'var(--danger, #ef4444)';
         playError(); vibrate([30, 30]);
       }
     };
-    rec.onerror = () => { mic.classList.remove('recording'); this.toast('Ошибка распознавания', 'error'); };
+    rec.onerror = (e) => {
+      mic.classList.remove('recording'); result.textContent = '';
+      this.toast(e && e.error === 'no-speech' ? 'Не услышал речь — нажми микрофон и сразу скажи слово' : 'Ошибка распознавания', 'error');
+    };
     rec.start();
   }
 
@@ -4326,6 +4596,9 @@ class App {
   // ========== REVIEW ==========
   renderReview() {
     const due = SRS.getDueWords(this.words); const list = document.getElementById('reviewList'); list.innerHTML = '';
+    const actions = document.getElementById('reviewActions');
+    actions.innerHTML = due.length === 0 ? '' : `<button class="btn-primary" id="blindBtn" style="width:100%;max-width:520px">🌙 Слепое повторение — спокойно, перед сном</button><div style="font-size:.82rem;color:var(--text-secondary);margin-top:8px;text-align:center">Без звуков и сердец. Пробел — показать перевод, 1 — помню, 2 — забыл.</div>`;
+    const bb = document.getElementById('blindBtn'); if (bb) bb.addEventListener('click', () => { playClick(); this.startBlindReview(due); });
     if (due.length === 0) { list.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text-secondary);font-weight:600">🎉 Все слова на повторении изучены! Отличная работа!</div>'; return; }
     due.slice(0, 40).forEach(w => {
       const state = SRS.getState(w.id);
@@ -4337,11 +4610,64 @@ class App {
     });
     if (due.length > 40) list.insertAdjacentHTML('beforeend', '<div style="text-align:center;padding:14px;color:var(--text-secondary);font-weight:600">Ещё на повторении: ' + (due.length - 40) + '</div>');
   }
+  // ===== Фаза 2: слепое повторение перед сном =====
+  startBlindReview(dueWords) {
+    const queue = dueWords.slice();
+    let reviewed = 0;
+    const done = () => {
+      if (this.blindKeyHandler) { document.removeEventListener('keydown', this.blindKeyHandler); this.blindKeyHandler = null; }
+      const ov = document.getElementById('blindOverlay'); if (ov) ov.remove();
+      if (reviewed > 0) Achievements.check('p2blind');
+      this.toast(reviewed > 0 ? `Готово: ${reviewed} слов. Спокойной ночи 🌙` : 'Пока пусто — возвращайся вечером.', 'success');
+      this.renderReview();
+    };
+    const ov = document.createElement('div'); ov.id = 'blindOverlay'; ov.className = 'blind-overlay';
+    const next = () => {
+      if (!queue.length) return done();
+      const w = queue[0];
+      ov.innerHTML = `
+        <button class="blind-close" id="bExit">Закрыть</button>
+        <div class="blind-card" id="bCard">
+          <div class="blind-word">${w.word}</div>
+          <div class="blind-sub hidden" id="bSub">${w.translation}</div>
+          <div class="blind-hint">Вспомни перевод, потом коснись карточки</div>
+        </div>
+        <div class="blind-actions hidden" id="bActs">
+          <button class="blind-btn blind-remember" data-g="2">Помню 😌</button>
+          <button class="blind-btn blind-forget" data-g="0">Забыл — повторим</button>
+        </div>`;
+      document.getElementById('bExit').addEventListener('click', done);
+      document.getElementById('bCard').addEventListener('click', () => {
+        document.getElementById('bSub').classList.remove('hidden');
+        document.getElementById('bActs').classList.remove('hidden');
+      });
+      document.querySelectorAll('.blind-btn').forEach(b => b.addEventListener('click', () => {
+        SRS.review(w.id, +b.dataset.g); Stats.bump(+b.dataset.g >= 2 ? 1 : 0, 1);
+        queue.shift(); next();
+      }));
+    };
+    document.body.appendChild(ov);
+    // Без озвучки и звуков — режим для засыпания.
+    this.blindKeyHandler = (e) => {
+      if (e.code === 'Escape') { document.removeEventListener('keydown', this.blindKeyHandler); done(); }
+      const sub = document.getElementById('bSub');
+      if (e.code === 'Space' && sub) { e.preventDefault(); document.getElementById('bCard').click(); }
+      if (e.code === 'Digit1' && !document.getElementById('bActs').classList.contains('hidden')) document.querySelector('.blind-remember').click();
+      if (e.code === 'Digit2' && !document.getElementById('bActs').classList.contains('hidden')) document.querySelector('.blind-forget').click();
+    };
+    document.addEventListener('keydown', this.blindKeyHandler);
+    next();
+  }
   renderReviewBadge() { const due = SRS.getDueWords(this.words).length; const badge = document.getElementById('reviewBadge'); badge.textContent = due; badge.style.display = due > 0 ? 'inline-block' : 'none'; }
 
   // ========== ACHIEVEMENTS ==========
   renderAchievements() {
     const grid = document.getElementById('achieveGrid'); grid.innerHTML = '';
+    const unlockedCount = ACHIEVEMENTS.filter(a => Achievements.isUnlocked(a.id)).length;
+    const head = document.createElement('div');
+    head.style.cssText = 'grid-column:1/-1;text-align:center;font-weight:800;color:var(--text-secondary);padding:4px 0 2px';
+    head.textContent = `Открыто ${unlockedCount} из ${ACHIEVEMENTS.length} — каждая привычка считается`;
+    grid.appendChild(head);
     ACHIEVEMENTS.forEach(a => {
       const unlocked = Achievements.isUnlocked(a.id);
       const card = document.createElement('div'); card.className = 'achieve-card' + (unlocked ? ' unlocked' : '');
@@ -4359,6 +4685,8 @@ class App {
     document.getElementById('statLearned').textContent = learned;
     document.getElementById('statMastered').textContent = mastered;
     document.getElementById('statStreak').textContent = stats.streak;
+    document.getElementById('statBestStreak').textContent = Stats.getBestStreak();
+    document.getElementById('statLevel').textContent = stats.level || 1;
   }
   renderCharts() {
     const days = Stats.getLast7();
@@ -4462,6 +4790,7 @@ class App {
         <div class="an-why" style="display:none;border-left:3px solid ${it.color};padding:10px 14px;background:var(--bg);border-radius:0 10px 10px 0;margin-top:6px">
           <span style="display:inline-block;background:${it.color};color:#fff;font-size:.72rem;font-weight:800;padding:3px 10px;border-radius:12px;margin-bottom:6px">${it.tense}</span>
           <div style="font-size:.95rem;line-height:1.6">${it.why}</div>
+          <button class="xo an-ask" data-say="${it.say.replace(/"/g, '&quot;')}" style="margin-top:10px">🤖 Спросить Flow про это предложение</button>
         </div>
         <div class="an-hint" style="font-size:.78rem;color:var(--text-secondary);margin-top:8px;font-weight:600">Жми — разбор и озвучка</div>
       </div>`).join('');
@@ -4480,6 +4809,12 @@ class App {
       <div class="chart-container"><h3>🎯 Угадай время</h3><div id="anGuess"></div></div>`;
     c.querySelectorAll('.t-ex').forEach(el => el.addEventListener('click', () => this.speak(el.dataset.say)));
     document.getElementById('anPlayAll').addEventListener('click', () => this.speak(ANALYZE_DATA.story.join(' ')));
+    c.querySelectorAll('.an-ask').forEach(el => el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const s = el.dataset.say || '';
+      this.switchView('tutor');
+      try { window.EFChat && EFChat.send('Разбери предложение по составу и назови время: "' + s + '"'); } catch (e) {}
+    }));
     this.anScramble = { idx: 0, picked: [] };
     this.anRenderScramble();
     c.querySelectorAll('.an-item').forEach((el) => {
@@ -4625,6 +4960,7 @@ class App {
       </div>`;
     }).join('');
     c.innerHTML = `
+      <button class="btn-primary" id="ivMicro" style="width:100%;max-width:520px;margin-bottom:22px;font-size:1rem">⏱ Микро-сессия — 3 минуты, успеешь</button>
       <h3 style="margin:6px 0 14px;font-size:1.05rem">${tt('intQuests')}</h3>
       ${questHtml}
       <h3 style="margin:26px 0 14px;font-size:1.05rem">🚀 ${tt('intSprint').replace('⚡ ','').replace(' 60 sek','')} / ${tt('intMarathon').replace('🏃 ','')}</h3>
@@ -4667,6 +5003,82 @@ class App {
     Stats.addXP(30); this.updateXP();
     this.toast('Задание выполнено! +30 XP', 'success');
     this.renderIntensive();
+  }
+  // ===== Фаза 2: микро-сессия 3 минуты =====
+  startMicroSession() {
+    const c = document.getElementById('intensiveContent'); if (!c) return;
+    if (this.words.length < 4) { this.toast('Мало слов для микро-сессии', 'error'); return; }
+    const DURATION = 180;
+    let left = DURATION, correct = 0, answered = 0, timer = null, cur = null;
+    if (this.microTimer) clearInterval(this.microTimer);
+    const finish = () => {
+      clearInterval(timer); this.microTimer = null;
+      Achievements.check('p2micro');
+      const acc = answered ? Math.round(correct / answered * 100) : 0;
+      const soft = acc >= 80 ? 'Блестящая концентрация!' : acc >= 50 ? 'Хороший ритм — так и держи.' : 'Каждый шаг считается. Возвращайся, когда будет удобно.';
+      Stats.record(correct, answered);
+      c.innerHTML = `<div class="quiz-card" style="text-align:center">
+        <div class="quiz-header" style="justify-content:center"><span class="quiz-category">⏱ Микро-сессия завершена</span></div>
+        <div class="match-stats" style="margin:18px 0">
+          <div class="match-stat"><strong>${correct}</strong><span>${tt('correctLbl')}</span></div>
+          <div class="match-stat"><strong>${answered}</strong><span>вопросов</span></div>
+          <div class="match-stat"><strong>${acc}%</strong><span>точность</span></div>
+        </div>
+        <p style="font-weight:700;margin:14px 0">${soft}</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+          <button class="btn-primary" id="mcAgain">Ещё 3 минуты</button>
+          <button class="btn-primary" id="mcBack" style="background:var(--border);color:var(--text)">К заданиям</button>
+        </div>
+      </div>`;
+      document.getElementById('mcAgain').addEventListener('click', () => this.startMicroSession());
+      document.getElementById('mcBack').addEventListener('click', () => this.renderIntensive());
+    };
+    const tick = () => {
+      left--;
+      const t = document.getElementById('mcTime'); if (t) t.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      if (left <= 0) finish();
+    };
+    const ask = () => {
+      const mode = Math.random() < 0.5 ? 'choice' : 'type';
+      const w = this.words[Math.floor(Math.random() * this.words.length)];
+      cur = w;
+      const body = document.getElementById('mcBody');
+      if (mode === 'choice') {
+        const pool = this.words.filter(x => x.id !== w.id).slice(0, 3).map(x => x.translation);
+        const opts = [w.translation, ...pool].sort(() => Math.random() - 0.5);
+        body.innerHTML = `<div class="quiz-word" style="font-size:1.6rem">${w.word}</div><div class="quiz-prompt">Выбери перевод</div><div class="quiz-options" id="mcOpts" style="text-align:left"></div>`;
+        opts.forEach(o => {
+          const b = document.createElement('button'); b.className = 'option-btn'; b.textContent = o;
+          b.addEventListener('click', () => { answered++; if (o === w.translation) { correct++; playSuccess(); Stats.bump(1, 1); SRS.review(w.id, 2); } else { playError(); Stats.bump(0, 1); SRS.review(w.id, 0); } upd(); ask(); });
+          document.getElementById('mcOpts').appendChild(b);
+        });
+      } else {
+        body.innerHTML = `<div class="quiz-word" style="font-size:1.6rem">${w.translation}</div><div class="quiz-prompt">Напиши на английском</div><div class="quiz-type" style="margin-top:12px"><input type="text" class="type-input" id="mcInput" placeholder="По-английски..." autocomplete="off"><button class="btn-primary" id="mcGo">Проверить</button></div>`;
+        const check = () => {
+          answered++;
+          const ok = (document.getElementById('mcInput').value.trim().toLowerCase() === w.word.toLowerCase());
+          if (ok) { correct++; playSuccess(); Stats.bump(1, 1); SRS.review(w.id, 2); Stats.addXP(10); } else { playError(); Stats.bump(0, 1); SRS.review(w.id, 0); }
+          upd(); ask();
+        };
+        document.getElementById('mcGo').addEventListener('click', check);
+        document.getElementById('mcInput').addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+        setTimeout(() => { const i = document.getElementById('mcInput'); if (i) i.focus(); }, 80);
+      }
+      const cnt = document.getElementById('mcCount'); if (cnt) cnt.textContent = `${correct} / ${answered}`;
+    };
+    const upd = () => { const cnt = document.getElementById('mcCount'); if (cnt) cnt.textContent = `${correct} / ${answered}`; };
+    c.innerHTML = `<div class="quiz-card" style="text-align:center">
+      <div class="quiz-header" style="justify-content:center"><span class="quiz-category">⏱ Микро-сессия — 3 минуты, успеешь</span></div>
+      <div class="match-stats" style="margin:18px 0">
+        <div class="match-stat"><strong class="micro-timer" id="mcTime">3:00</strong><span>осталось</span></div>
+        <div class="match-stat"><strong id="mcCount">0 / 0</strong><span>${tt('correctLbl')} / всего</span></div>
+      </div>
+      <div id="mcBody"></div>
+      <button class="btn-primary" id="mcStop" style="margin-top:18px;background:var(--border);color:var(--text)">Завершить — уже хорошо</button>
+    </div>`;
+    document.getElementById('mcStop').addEventListener('click', finish);
+    timer = setInterval(tick, 1000); this.microTimer = timer;
+    ask();
   }
   ivSprint() {
     const c = document.getElementById('intensiveContent'); if (!c) return;
@@ -5193,13 +5605,13 @@ el.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>pick(b.dataset.c))};doc
 memory(el,e,pool,nx,mk){const p=shuf(pool).slice(0,6),t=shuf(p.flatMap(x=>[{x,t:x.k},{x,t:x.ru.split(',')[0]}]));let a=null,left=p.length,lock=0;
  el.innerHTML='<div class="xg" style="grid-template-columns:repeat(3,1fr)">'+t.map((c,i)=>`<button class="xo" data-i="${i}" style="min-height:64px;font-size:.85rem">?</button>`).join('')+'</div>';
  el.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const c=t[b.dataset.i];if(lock||b.classList.contains('ok')||b===a)return;b.textContent=c.t;b.classList.add('on');if(!a){a=b;return}
-  const ca=t[a.dataset.i];if(ca.x===c.x){[a,b].forEach(z=>{z.classList.remove('on');z.classList.add('ok')});mk(c.x,1);a=null;if(!--left){tip('Все пары найдены!');setTimeout(nx,900)}}else{lock=1;const o=a;a=null;setTimeout(()=>{[o,b].forEach(z=>{z.classList.remove('on');z.textContent='?'});lock=0},750)}})},
+  const ca=t[a.dataset.i];if(ca.x===c.x){[a,b].forEach(z=>{z.classList.remove('on');z.classList.add('ok')});say(c.x.k);mk(c.x,1);a=null;if(!--left){tip('Все пары найдены!');setTimeout(nx,900)}}else{lock=1;const o=a;a=null;setTimeout(()=>{[o,b].forEach(z=>{z.classList.remove('on');z.textContent='?'});lock=0},750)}})},
 swipe(el,e,pool,nx,mk){el.innerHTML=`<div class="xc" id="sw" style="touch-action:pan-y;cursor:grab;min-height:170px"><h3>${esc(e.k)}</h3><small>${e.t||''}</small><small id="swr" hidden><b>${esc(e.ru)}</b></small><small>Тап — перевод. Вправо — знаю, влево — учу</small></div>`;const c=$('#sw');let x0=0,dx=0,dn=0;
  c.onpointerdown=ev=>{dn=1;x0=ev.clientX;c.setPointerCapture(ev.pointerId);c.style.transition='none'};
  c.onpointermove=ev=>{if(!dn)return;dx=ev.clientX-x0;const vx=Math.abs(ev.movementX||0);c.style.filter=vx>3?'url(#mbh)':'';document.getElementById('mbhg').setAttribute('stdDeviation',Math.min(vx/3,7)+' 0');c.style.transform=`translateX(${dx}px) rotate(${dx/18}deg)`;c.style.background=dx>0?'var(--success-light)':'var(--danger-light)'};
  c.onpointerup=()=>{dn=0;c.style.transition='transform .35s cubic-bezier(.22,1,.36,1),opacity .35s';if(Math.abs(dx)>90){c.style.transform=`translateX(${dx*5}px) rotate(${dx/5}deg)`;c.style.opacity=0;c.style.filter='url(#mbh)';document.getElementById('mbhg').setAttribute('stdDeviation','7 0');mk(e,dx>0);say(e.k);setTimeout(nx,300)}else{c.style.filter='';if(Math.abs(dx)<4){$('#swr').hidden=false;say(e.k)}c.style.transform='';c.style.background=''}dx=0}},
 tf(el,e,pool,nx,mk){const ok=Math.random()<.5,ru=ok?e.ru:rnd(pool.filter(x=>x!==e)).ru;el.innerHTML=`<div class="xc"><h3>${esc(e.k)}</h3><small>${esc(ru.split(',')[0])}</small></div><div class="xg"><button class="xo">Неверно</button><button class="xo">Верно</button></div>`;
- el.querySelectorAll('.xo').forEach((b,i)=>b.onclick=()=>{const g=(i===1)===ok;el.querySelectorAll('.xo').forEach(x=>x.disabled=true);b.classList.add(g?'ok':'no');mk(e,g);say(e.k);setTimeout(nx,900)})},
+ el.querySelectorAll('.xo').forEach((b,i)=>b.onclick=()=>{const g=(i===1)===ok;el.querySelectorAll('.xo').forEach(x=>x.disabled=true);b.classList.add(g?'ok':'no');if(!g)el.querySelectorAll('.xo')[ok?1:0].classList.add('ok');mk(e,g);say(e.k);setTimeout(nx,900)})},
 gaps(el,e,pool,nx,mk){const m=[...e.k].map((c,i)=>/[a-z]/i.test(c)&&i%2===1?'_':c).join(' ');typeQ(el,`<small>${esc(e.ru)}</small><h3 style="letter-spacing:2px">${esc(m)}</h3>`,e.k,e,nx,mk)},
 echo(el,e,pool,nx,mk){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;el.innerHTML=`<div class="xc"><h3>${esc(e.k)}</h3><small>${e.t||''} ${esc(e.ru)}</small><button class="xo" id="eL">${I('speaker')} Послушать</button><button class="xo" id="eS">${I('mic')} Повтори вслух</button><div id="eR"></div></div>`;$('#eL').onclick=()=>say(e.k);
  $('#eS').onclick=()=>{if(!SR){$('#eR').textContent='Распознавание речи не поддерживается в этом браузере.';return}const r=new SR();r.lang='en-US';r.onresult=ev=>{const s=ev.results[0][0].transcript.toLowerCase(),g=s.includes(e.k.toLowerCase());$('#eR').innerHTML=`${I(g?'check':'x')} Услышал: ${esc(s)}`;mk(e,g);setTimeout(nx,1500)};r.onerror=()=>{$('#eR').textContent='Не получилось, попробуй ещё раз'};r.start()}}};
@@ -5279,7 +5691,7 @@ function init(){
   ['sprint','zap','Спринт 60','Спринт 60 секунд','Выбери английское слово как можно быстрее. Ошибка отнимает 3 секунды.','<div id="spBody"></div>',sprint],
   ['build','blocks','Собери фразу','Собери фразу','Нажимай слова по порядку, чтобы собрать предложение.','<div id="bdBody"></div>',build],
   ['methods','bulb','Методы и план','Методы запоминания и план дня','Короткие приёмы и чек-лист на 10 минут.','<div id="mtBody"></div>',methods],
-  ['free','compass','Ресурсы','Ресурсы для английского','Подбери материалы по навыку и уровню и сохрани любимые.',FREE,()=>{}]];
+  ['free','compass','Ресурсы','Ресурсы для английского','Лучшие бесплатные материалы: словари, подкасты, YouTube, приложения, практика с носителями и экзамены — по твоему уровню.',FREE,()=>{}]];
  let prev=after;T.forEach(([id,i,nm,h,d,body])=>{const b=document.createElement('button');b.className='nav-link';b.dataset.view=id;b.innerHTML=I(i)+' '+nm+' <span class="badge-new">NEW</span>';prev.after(b);prev=b;b.onclick=()=>a.switchView(id);
   const s=document.createElement('section');s.className='view';s.id='view-'+id;s.innerHTML=`<h2 class="section-title">${h}</h2><p class="section-desc">${d}</p>`+body;host.appendChild(s)});
  const sv=a.switchView.bind(a);a.switchView=v=>{lsTok++;try{speechSynthesis.cancel()}catch(e){}if(window.__spT){clearInterval(window.__spT);window.__spT=0}sv(v);document.querySelectorAll('.view').forEach(x=>x.style.filter='');document.body.dataset.view=v;Storage.set('ef_last',v);window.__og&&window.__og(v);window.__vp&&window.__vp();const t=T.find(x=>x[0]===v);if(t)t[6]();if(v==='free')window.EFRes?.render()};
@@ -5301,12 +5713,21 @@ function init(){
    <h3>Цвет акцента</h3><div class="xk" id="lkCol"></div><label>Свой цвет <input type="color" id="lkPick" value="#2563eb"></label>
    <label class="flow-slider">Размер текста <input type="range" id="lkFs" min="90" max="130"></label>
    <label class="flow-slider">Непрозрачность меню <input type="range" id="lkPanel" min="65" max="100"></label>
-   <section id="flowSoundPanel" aria-label="Фоновые звуки"></section>
    <div class="xk"><button id="lkHp"></button></div>
+   <section id="flowSoundMoved" hidden></section>
    <h3>Добавить слова</h3><textarea class="xi" id="lkTx" rows="4" aria-label="Новые слова" placeholder="Одно слово на строку: apple - яблоко"></textarea>
    <button class="xo" id="lkImp">Добавить в словарь</button><button class="btn-primary" id="lkOk" style="width:100%">Готово</button></div>`;
  document.body.appendChild(m);
  const stopSound=window.EFExperience?.mountSound($('#flowSoundPanel'));
+ // Ambient panel in the top bar: toggled by its button, closed on outside click / Escape.
+ (()=>{const btn=$('#efAmbientBtn'),panel=$('#efAmbientPanel');if(!btn||!panel)return;
+   const setOpen=on=>{panel.hidden=!on;btn.setAttribute('aria-expanded',String(on))};
+   btn.onclick=e=>{e.stopPropagation();setOpen(panel.hidden)};
+   panel.onclick=e=>e.stopPropagation();
+   document.addEventListener('click',()=>setOpen(false));
+   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){setOpen(false);btn.focus()}});
+   window.addEventListener('pagehide',()=>setOpen(false));
+ })();
  const QN={auto:'Авто',max:'Максимум',eco:'Эко'};
  const draw=()=>{
    $('#lkBg').innerHTML=[...Object.keys(SC),'off'].map(k=>{
@@ -5701,71 +6122,111 @@ window.EFPlace=(function(){
 
 <style>
 .rs-bar{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:none}.rs-bar::-webkit-scrollbar{display:none}
-.rs-chip{flex:none;padding:8px 14px;border-radius:999px;border:2px solid var(--border);background:var(--surface);color:var(--text);font-weight:600;font-size:.82rem;cursor:pointer;transition:all .3s var(--ease,ease)}
+.rs-chip{flex:none;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;border:2px solid var(--border);background:var(--surface);color:var(--text);font-weight:600;font-size:.82rem;cursor:pointer;transition:all .3s var(--ease,ease)}
 .rs-chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .rs-search{width:100%;padding:12px 16px;border-radius:16px;border:2px solid var(--border);background:var(--surface);color:var(--text);font-size:.95rem;margin-bottom:10px;box-sizing:border-box}
-.rs-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius,20px);padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.rs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:12px}
+@media(max-width:660px){.rs-grid{grid-template-columns:1fr}}
+.rs-card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:18px;box-shadow:var(--shadow);transition:transform .35s var(--ease,ease),box-shadow .35s var(--ease,ease),border-color .35s var(--ease,ease)}
+.rs-card:hover{transform:translateY(-4px);box-shadow:var(--shadow-lg);border-color:var(--accent)}
 .rs-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-.rs-name{font-weight:800;font-size:1.02rem}
-.rs-star{background:none;border:0;font-size:1.3rem;cursor:pointer;color:var(--text-secondary);line-height:1;padding:2px 4px}.rs-star.on{color:#f59e0b}
-.rs-what{margin:6px 0 10px;color:var(--text-secondary);font-size:.92rem}
-.rs-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.rs-hd{display:flex;align-items:center;gap:12px;min-width:0}
+.rs-ic{flex:none;width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:1.35rem}
+.rs-name{font-weight:800;font-size:1rem;line-height:1.3}
+.rs-star{background:none;border:0;font-size:1.3rem;cursor:pointer;color:var(--text-secondary);line-height:1;padding:2px 4px;flex:none}.rs-star.on{color:#f59e0b}
+.rs-what{margin:10px 0 12px;color:var(--text-secondary);font-size:.9rem;line-height:1.5;flex:1}
+.rs-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .rs-tag{font-size:.72rem;font-weight:700;padding:4px 9px;border-radius:999px;background:var(--bg);border:1px solid var(--border);color:var(--text-secondary)}
 .rs-free{color:#047857;border-color:#a7f3d0;background:#ecfdf5}.rs-part{color:#b45309;border-color:#fde68a;background:#fffbeb}.rs-off{color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff}
-.rs-how{font-size:.88rem;color:var(--text-secondary);margin-bottom:12px}.rs-how summary{cursor:pointer;font-weight:700;color:var(--text)}
-.rs-go{display:block;text-align:center;padding:11px;border-radius:14px;background:var(--accent);color:#fff;font-weight:700;text-decoration:none}
+.rs-lvA{color:#047857;border-color:#a7f3d0;background:#ecfdf5}.rs-lvB{color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff}.rs-lvC{color:#6d28d9;border-color:#ddd6fe;background:#f5f3ff}
+.rs-how{font-size:.88rem;color:var(--text-secondary);margin-bottom:14px}.rs-how summary{cursor:pointer;font-weight:700;color:var(--text)}
+.rs-go{display:block;text-align:center;padding:11px;border-radius:14px;background:var(--accent);color:#fff;font-weight:700;text-decoration:none;transition:background .3s var(--ease,ease)}
+.rs-go:hover{background:var(--accent-dark)}
 .rs-note{font-size:.78rem;color:var(--text-secondary);margin:6px 0 24px}
 </style>
 <script>
-/* ===== EFRes: catalog of free resources ===== */
+/* ===== EFRes: catalog of free English-learning resources ===== */
 window.EFRes=(function(){
-  const C=['Все','★ Мои','Грамматика','Аудирование','Чтение','Письмо','Произношение','Словари','Практика','IELTS'];
+  const CAT={
+    'Словари':['📚','#e8f5ee'],
+    'Грамматика':['📖','#e9f0fd'],
+    'Подкасты и аудио':['🎧','#fdf6e3'],
+    'YouTube':['📺','#fdeaea'],
+    'Приложения':['📱','#e6f7f5'],
+    'Чтение':['📰','#f1eefd'],
+    'Письмо':['✍️','#fdeef6'],
+    'Произношение':['🗣️','#e9f6fd'],
+    'С носителями':['👥','#ecf8ee'],
+    'IELTS и TOEFL':['🎓','#f4eefd']
+  };
+  const C=['Все','★ Мои'].concat(Object.keys(CAT));
   const R=(n,u,c,l,k,w,h,t)=>({n,u,c,l,k,w,h,t});
   const L=[
-    R('BBC Learning English','https://www.bbc.co.uk/learningenglish','Аудирование','A2–C1','free','Короткие уроки, «6 Minute English» с текстом, новости и лексика.','Слушай выпуск без текста, потом с текстом, выпиши 5 слов и повтори их вслух.'),
-    R('VOA Learning English','https://learningenglish.voanews.com/','Аудирование','A2–B2','free','Новости медленным английским с субтитрами.','Послушай новость дважды, затем перескажи вслух своими словами.'),
-    R('British Council LearnEnglish','https://learnenglish.britishcouncil.org/','Грамматика','A1–C1','free','Грамматика, аудио, чтение и тесты от British Council. Основное содержимое бесплатное.','Выбери свой уровень и делай 1 урок в день, не пропуская упражнения.'),
-    R('Perfect English Grammar','https://www.perfect-english-grammar.com/','Грамматика','A1–C1','free','Понятные объяснения и упражнения по каждой теме, есть печатные материалы.','Прочитай правило, сделай упражнение, ошибки запиши в тетрадь.'),
+    R('Cambridge Dictionary','https://dictionary.cambridge.org/','Словари','A1–C2','free','Словарь для учащихся: понятные определения, примеры и озвучка британского и американского вариантов.','Смотри уровень слова и 2–3 примера, добавляй слово в свои карточки.'),
+    R('Oxford Learner’s Dictionaries','https://www.oxfordlearnersdictionaries.com/','Словари','A1–C2','free','Простые определения, устойчивые сочетания и списки Oxford 3000 / 5000 по уровням.','Бери слова из списка своего уровня и проверяй звучание озвучкой.'),
+    R('Merriam-Webster','https://www.merriam-webster.com/','Словари','B1–C2','free','Классический американский словарь: определения, синонимы и примеры употребления.','Сохрани одно словосочетание из примеров к новому слову.'),
+    R('Britannica Dictionary','https://www.britannica.com/dictionary','Словари','A2–C2','free','Определения и примеры специально для изучающих язык.','Составь своё предложение с новым словом.'),
+    R('WordReference','https://www.wordreference.com/','Словари','A2–C2','free','Переводы на десятки языков с примерами и живыми форумами носителей.','Сомневаешься в употреблении — поищи обсуждение на форуме.'),
+    R('Reverso Context','https://context.reverso.net/','Словари','B1+','part','Слово в примерах из реальных текстов с переводом. Часть функций доступна без аккаунта.','Смотри, как слово употребляют в контексте, а не только перевод.'),
+    R('Tatoeba','https://tatoeba.org/','Словари','A1–C1','free','База миллионов предложений с переводами на многие языки.','Ищи слово и учи целые предложения вместо одиночных слов.'),
+    R('British Council LearnEnglish','https://learnenglish.britishcouncil.org/','Грамматика','A1–C1','free','Грамматика, аудио, чтение и тесты от British Council. Основное содержимое бесплатное.','Выбери свой уровень и делай один урок в день, не пропуская упражнения.'),
+    R('Cambridge Grammar','https://dictionary.cambridge.org/grammar','Грамматика','B1–C2','free','Справочник грамматики Cambridge с объяснениями и примерами.','Прочитай тему, затем закрепи её упражнением из другого раздела.'),
+    R('Perfect English Grammar','https://www.perfect-english-grammar.com/','Грамматика','A1–C1','free','Короткие понятные объяснения и упражнения по каждой теме, есть материалы для печати.','Прочитай правило, сделай упражнение, ошибки запиши в тетрадь.'),
+    R('EnglishPage','https://www.englishpage.com/','Грамматика','B1–C2','free','Подробный разбор времён, модальных глаголов и условий с интерактивными упражнениями.','Начни с времён: на них опирается остальная грамматика.'),
+    R('Grammar Monster','https://www.grammar-monster.com/','Грамматика','A2–C2','free','Краткие справки по правилам, пунктуации и частым ошибкам с тестами.','Проверь правило, которое путаешь, и пройди мини-тест.'),
     R('EnglishClub','https://www.englishclub.com/','Грамматика','A1–B2','free','Грамматика, словарь, уроки по уровням и тесты.','Хорошо для быстрого повторения одной темы перед практикой.'),
-    R('Elllo','https://elllo.org/','Аудирование','A2–B2','free','Короткие аудио и видео людей с разными акцентами.','Слушай без текста, потом проверь по транскрипту.'),
-    R('TED Talks','https://www.ted.com/talks','Аудирование','B1–C1','free','Выступления на разные темы, включены субтитры, в том числе русские.','Включи английские субтитры, пауза на незнакомых словах, повтори фразу вслух.'),
-    R('LyricsTraining','https://lyricstraining.com/','Аудирование','A2–C1','part','Учи английский по песням: вставляй пропущенные слова. Есть платные функции.','Выбирай песни с чёткой речью, начни с режима «Начинающий».'),
-    R('Breaking News English','https://breakingnewsenglish.com/','Чтение','A1–C1','free','Новости одной и той же темы на разных уровнях сложности с аудио.','Читай уровень чуть ниже своего для скорости, затем на уровень выше.'),
-    R('News in Levels','https://www.newsinlevels.com/','Чтение','A1–B1','free','Короткие новости, переписанные на трёх уровнях сложности.','Начни с первого уровня и переходи выше, когда читаешь без словаря.'),
-    R('Simple English Wikipedia','https://simple.wikipedia.org/','Чтение','A2–B1','free','Энциклопедия простым английским.','Выбери тему, которая интересна тебе, и читай по одной статье в день.'),
-    R('Project Gutenberg','https://www.gutenberg.org/','Чтение','B2+','free','Бесплатные книги. Язык старый и сложный, лучше начинать с коротких рассказов.','Выбирай адаптированные или короткие тексты, читай по 10 минут.'),
-    R('Forvo','https://forvo.com/','Произношение','A1–C2','free','Произношение слов носителями из разных стран.','Найди слово, послушай 2-3 варианта и повтори.'),
-    R('YouGlish','https://youglish.com/','Произношение','B1+','part','Слово в живой речи из реальных видео. Есть ограничения бесплатного доступа.','Введи слово и послушай 3-4 разных контекста.'),
-    R('Sounds of Speech (Univ. of Iowa)','https://soundsofspeech.uiowa.edu/','Произношение','A1–B2','free','Анимации и видео того, как артикулируются звуки английского.','Повторяй перед зеркалом, следя за положением языка и губ.'),
-    R('Rachel’s English (YouTube)','https://www.youtube.com/results?search_query=Rachel%27s+English','Произношение','A2–C1','free','Американское произношение, ритм и интонация.','Смотри по одному короткому видео и повторяй за ней фразами.'),
-    R('English with Lucy (YouTube)','https://www.youtube.com/results?search_query=English+with+Lucy','Грамматика','A2–C1','free','Грамматика и словарь, британский вариант.','Смотри видео по теме, которую учишь сейчас, и конспектируй примеры.'),
-    R('Cambridge Dictionary','https://dictionary.cambridge.org/','Словари','A1–C2','free','Определения, примеры, озвучка британского и американского вариантов.','Смотри уровень слова и 2-3 примера, добавь слово в карточки.'),
-    R('Oxford Learner’s Dictionaries','https://www.oxfordlearnersdictionaries.com/','Словари','A1–C2','free','Простые определения и списки Oxford 3000 / 5000.','Бери слова из списков по своему уровню.'),
-    R('Reverso Context','https://context.reverso.net/','Словари','B1+','part','Слово в примерах из реальных текстов с переводом. Есть ограничения без аккаунта.','Проверяй, как слово употребляют, а не только перевод.'),
-    R('Tatoeba','https://tatoeba.org/','Практика','A1–C1','free','Миллионы предложений с переводом.','Ищи слово и учи целые предложения вместо одиночных слов.'),
-    R('Anki','https://apps.ankiweb.net/','Практика','A1–C2','part','Карточки с интервальным повторением. Бесплатно на компьютере и Android, на iPhone приложение платное.','Делай по 10-20 новых карточек в день и повторяй ежедневно.'),
-    R('HelloTalk','https://www.hellotalk.com/','Практика','A2–C1','part','Общение с носителями и учащимися. Часть функций платная.','Начни с текстовых сообщений, затем переходи на голосовые.'),
-    R('IELTS — официальный сайт','https://ielts.org/','IELTS','B1–C2','free','Официальная информация: формат экзамена, критерии оценки, где сдать.','Начни отсюда, чтобы знать официальные требования.','off'),
-    R('British Council IELTS','https://takeielts.britishcouncil.org/','IELTS','B1–C2','part','Официальный организатор экзамена: подготовка, пробные материалы. Часть бесплатная, часть платная.','Пройди пробный тест, чтобы понять формат и время.','off'),
-    R('Cambridge English','https://www.cambridgeenglish.org/','IELTS','A2–C2','free','Информация о международных экзаменах Cambridge и пробные материалы.','Сравни экзамены и выбери подходящий по уровню.','off'),
-    R('IELTS Liz','https://ieltsliz.com/','IELTS','B1–C2','free','Бесплатные уроки и советы по Listening, Reading, Writing и Speaking. Это учебные рекомендации, а не официальные критерии.','Разбирай по одной части в день: Writing Task 2 и Speaking Part 2 самые сложные.','study'),
-    R('British Council — аудирование','https://learnenglish.britishcouncil.org/skills/listening','Аудирование','A1–C1','free','Диалоги и записи по уровням CEFR.','Сделай задания до и после прослушивания.'),
-    R('British Council — чтение','https://learnenglish.britishcouncil.org/skills/reading','Чтение','A1–C1','free','Тексты и интерактивные упражнения по уровням.','После чтения перескажи главную мысль.'),
-    R('British Council — письмо','https://learnenglish.britishcouncil.org/skills/writing','Письмо','A1–C1','free','Примеры писем, сообщений и эссе.','Напиши свой текст по образцу.'),
-    R('British Council — устная речь','https://learnenglish.britishcouncil.org/skills/speaking','Практика','A1–B2','free','Видео с фразами для повседневных ситуаций.','Поставь видео на паузу и ответь вслух.'),
-    R('Cambridge English — упражнения','https://www.cambridgeenglish.org/learning-english/activities-for-learners/','Практика','A1–C2','free','Короткие упражнения с фильтрами уровня и навыка.','Выбери упражнение на 5–10 минут.'),
-    R('Cambridge Write & Improve','https://writeandimprove.com/','Письмо','A1–C2','free','Задания с автоматической обратной связью.','Исправь текст по подсказкам и отправь ещё раз.'),
-    R('Purdue OWL','https://owl.purdue.edu/','Письмо','B2–C2','free','Руководства по академическому письму, стилю и пунктуации.','Сравни структуру и оформление со своим текстом.'),
-    R('BBC — Learning English YouTube','https://www.youtube.com/@bbclearningenglish','Аудирование','A2–C1','free','Короткие видео о лексике, грамматике и новостях.','Запиши три выражения и произнеси их вслух.'),
-    R('NPR Life Kit','https://www.npr.org/lifekit','Аудирование','B2–C2','free','Подкаст о повседневной жизни с живой речью.','Возьми короткий отрывок и перескажи его.'),
-    R('VOA — Let’s Learn English','https://learningenglish.voanews.com/p/5644.html','Практика','A1–A2','free','Видеокурс английского для начинающих.','Повтори диалог, затем разыграй обе роли.'),
-    R('Britannica Dictionary','https://www.britannica.com/dictionary','Словари','A2–C2','free','Определения и примеры для учащихся.','Составь своё предложение с новым словом.'),
-    R('Merriam-Webster','https://www.merriam-webster.com/','Словари','B1–C2','free','Определения, синонимы и примеры употребления.','Сохрани одно сочетание из примеров.'),
-    R('Standard Ebooks','https://standardebooks.org/','Чтение','B2–C2','free','Аккуратно изданная классика в электронных форматах.','Начни с короткого рассказа и читай по 10 минут.'),
-    R('LibriVox','https://librivox.org/','Аудирование','B2–C2','free','Бесплатные аудиокниги, начитанные волонтёрами.','Читай текст и одновременно слушай одну главу.'),
-    R('IELTS — примеры заданий','https://ielts.org/take-a-test/preparation-resources/sample-test-questions','IELTS','B1–C2','free','Образцы вопросов для Academic и General Training.','Выбери свой формат и выполни задание с таймером.','off')
+    R('BBC Learning English','https://www.bbc.co.uk/learningenglish','Подкасты и аудио','A2–C1','free','Короткие уроки, новости и лексика от BBC — один из лучших бесплатных курсов.','Слушай выпуск без текста, потом с текстом, выпиши 5 слов и повтори вслух.'),
+    R('BBC 6 Minute English','https://www.bbc.co.uk/learningenglish/english/features/6-minute-english','Подкасты и аудио','A2–B2','free','Выпуски по 6 минут: диалог, разбор шести слов и PDF.','Слушай дважды: сначала без текста, затем с транскриптом.'),
+    R('The English We Speak','https://www.bbc.co.uk/learningenglish/english/features/the-english-we-speak','Подкасты и аудио','B1–C1','free','Живые идиомы и разговорные выражения в трёхминутных диалогах.','Выбери одно выражение и используй его в разговоре на этой неделе.'),
+    R('VOA Learning English','https://learningenglish.voanews.com/','Подкасты и аудио','A2–B2','free','Новости медленным и чётким американским английским с субтитрами.','Послушай новость дважды, затем перескажи её вслух своими словами.'),
+    R('ELLLO','https://elllo.org/','Подкасты и аудио','A2–B2','free','Тысячи коротких аудио и видео людей с разными акцентами, с тестами.','Слушай без текста, потом проверь себя по транскрипту.'),
+    R('Luke’s English Podcast','https://teacherluke.co.uk/','Подкасты и аудио','B1–C2','free','Один из самых популярных подкастов: живой британский английский и юмор.','Слушай по 15–20 минут в день и записывай новые выражения.'),
+    R('All Ears English','https://www.allearsenglish.com/','Подкасты и аудио','B1–C2','free','Разговорный американский английский и стратегии общения.','Повторяй за ведущими ключевые фразы после выпуска.'),
+    R('NPR Life Kit','https://www.npr.org/lifekit','Подкасты и аудио','B2–C2','free','Подкаст о повседневной жизни с живой речью и практичными советами.','Возьми короткий отрывок и перескажи его своими словами.'),
+    R('TED Talks','https://www.ted.com/talks','Подкасты и аудио','B1–C1','free','Выступления на любые темы с субтитрами, включая русские.','Английские субтитры, пауза на незнакомых словах, повтори фразу вслух.'),
+    R('LibriVox','https://librivox.org/','Подкасты и аудио','B2–C2','free','Бесплатные аудиокниги, начитанные волонтёрами.','Читай текст и одновременно слушай одну главу.'),
+    R('LyricsTraining','https://lyricstraining.com/','Подкасты и аудио','A2–C1','part','Учи язык по песням и клипам, вставляя пропущенные слова. Есть платные функции.','Выбирай песни с чёткой речью и режим «Начинающий».'),
+    R('BBC Learning English','https://www.youtube.com/@bbclearningenglish','YouTube','A2–C1','free','Официальный канал BBC: лексика, грамматика, новости и произношение.','Запиши три выражения из видео и произнеси их вслух.'),
+    R('British Council | English','https://www.youtube.com/@BritishCouncilEnglish','YouTube','A1–C1','free','Уроки и советы от British Council для всех уровней.','Смотри один урок за раз и сразу делай его упражнение.'),
+    R('VOA Learning English','https://www.youtube.com/@voalearningenglish','YouTube','A1–B2','free','Видеоновости и уроки медленным американским английским.','Включи субтитры и повтори за диктором одну фразу.'),
+    R('Rachel’s English','https://www.youtube.com/@rachelsenglish','YouTube','A2–C1','free','Американское произношение: ритм, интонация и положение языка.','Смотри одно короткое видео и повторяй фразы за ней.'),
+    R('English with Lucy','https://www.youtube.com/@EnglishwithLucy','YouTube','A2–C1','free','Британское произношение, грамматика и словарь.','Смотри видео по текущей теме и конспектируй примеры.'),
+    R('engVid','https://www.youtube.com/@engvid','YouTube','A1–C2','free','Бесплатные уроки от десятков преподавателей: грамматика, экзамены, сленг.','Выбери преподавателя и пройди серию его уроков.'),
+    R('engVid.com','https://www.engvid.com/','YouTube','A1–C2','free','Тысячи видеуроков с тестом после каждого.','Смотри урок на 10 минут и сразу пройди его тест.'),
+    R('Speak English With Vanessa','https://www.youtube.com/@SpeakEnglishWithVanessa','YouTube','A1–B2','free','Практичный разговорный английский и уроки для начинающих.','Отвечай на её вопросы вслух, поставив видео на паузу.'),
+    R('Duolingo','https://www.duolingo.com/','Приложения','A1–B2','part','Игровые мини-уроки на каждый день. Базовая версия бесплатна, есть реклама и Premium.','Пять минут в день достаточно — главное, серия без пропусков.'),
+    R('Anki','https://apps.ankiweb.net/','Приложения','A1–C2','part','Карточки с интервальным повторением. Бесплатно на компьютере и Android, на iPhone приложение платное.','10–20 новых карточек в день и ежедневное повторение.'),
+    R('Quizlet','https://quizlet.com/','Приложения','A1–B2','part','Готовые наборы карточек, тесты и игры. Часть функций платная.','Ищи готовый набор по теме или сделай свой на 10 слов.'),
+    R('Vocabulary.com','https://www.vocabulary.com/','Приложения','B1–C2','part','Адаптивная тренировка слов: подстраивается под твои ошибки. Есть платные функции.','Короткая сессия в день — алгоритм сам вернёт сложные слова.'),
+    R('Memrise','https://www.memrise.com/','Приложения','A1–B2','part','Слова в видео с носителями. Основные материалы бесплатные, есть Premium.','Учи 5–10 слов в день и повторяй их в предложениях.'),
+    R('Breaking News English','https://breakingnewsenglish.com/','Чтение','A1–C1','free','Одна новость на семи уровнях сложности с аудио и упражнениями.','Читай уровень чуть ниже своего для скорости, затем на уровень выше.'),
+    R('News in Levels','https://www.newsinlevels.com/','Чтение','A1–B1','free','Короткие новости на трёх уровнях сложности с ключевыми словами.','Начни с первого уровня и переходи выше, когда читаешь без словаря.'),
+    R('Simple English Wikipedia','https://simple.wikipedia.org/','Чтение','A2–B1','free','Энциклопедия простым английским на знакомые темы.','Выбери интересную тему и читай по одной статье в день.'),
+    R('Project Gutenberg','https://www.gutenberg.org/','Чтение','B2+','free','Более 70 000 бесплатных книг. Язык классики сложный — начни с рассказов.','Выбирай короткие тексты и читай по 10 минут.'),
+    R('Standard Ebooks','https://standardebooks.org/','Чтение','B2–C2','free','Красиво свёрстанная бесплатная классика в удобных форматах.','Начни с короткого рассказа и читай по 10 минут.'),
+    R('Write & Improve','https://writeandimprove.com/','Письмо','A1–C2','free','Бесплатный инструмент Кембриджа: задания и мгновенная оценка письма по CEFR.','Исправь текст по подсказкам и отправь ещё раз — прогресс виден сразу.'),
+    R('LanguageTool','https://languagetool.org/','Письмо','A1–C2','free','Проверка грамматики, орфографии и стиля. Базовая проверка бесплатна.','Напиши текст, вставь в редактор и разбери каждую правку.'),
+    R('British Council — письмо','https://learnenglish.britishcouncil.org/skills/writing','Письмо','A1–C1','free','Образцы писем, сообщений и эссе с упражнениями по уровням CEFR.','Напиши свой текст по образцу и сравни структуру.'),
+    R('Purdue OWL','https://owl.purdue.edu/','Письмо','B2–C2','free','Ведущий справочник по академическому письму, стилю и пунктуации.','Сравни структуру текста-образца со своим.'),
+    R('Forvo','https://forvo.com/','Произношение','A1–C2','free','Произношение слов носителями из разных стран и регионов.','Найди слово, послушай 2–3 варианта и повтори.'),
+    R('YouGlish','https://youglish.com/','Произношение','B1+','part','Слово в живой речи из миллионов видео. Есть ограничения бесплатного доступа.','Введи слово и послушай 3–4 разных контекста.'),
+    R('Sounds of Speech','https://soundsofspeech.uiowa.edu/','Произношение','A1–B2','free','Анимации артикуляции каждого звука английского от Университета Айовы.','Повторяй перед зеркалом, следя за положением языка и губ.'),
+    R('HelloTalk','https://www.hellotalk.com/','С носителями','A2–C1','part','Языковой обмен: текстовые и голосовые сообщения с носителями. Часть функций платная.','Начни с текста, затем переходи на голосовые.'),
+    R('Tandem','https://www.tandem.net/','С носителями','A2–C1','part','Поиск партнёров для текста, аудио и видео. Базовые функции бесплатны.','Договорись о 15–30 минутах: половина — твой язык, половина — английский.'),
+    R('ConversationExchange','https://www.conversationexchange.com/','С носителями','B1–C2','free','Бесплатный поиск партнёров для переписки, звонков и встреч.','Выбери партнёра по уровню и договорись о регулярных разговорах.'),
+    R('r/language_exchange','https://www.reddit.com/r/language_exchange/','С носителями','B1–C2','free','Сообщество Reddit для поиска партнёров по языковому обмену.','Опиши свой уровень и интересы в объявлении — так легче найти пару.'),
+    R('IELTS — официальный сайт','https://ielts.org/','IELTS и TOEFL','B1–C2','free','Формат экзамена, критерии оценки и где сдать.','Начни отсюда, чтобы знать официальные требования.','off'),
+    R('IELTS — примеры заданий','https://ielts.org/take-a-test/preparation-resources/sample-test-questions','IELTS и TOEFL','B1–C2','free','Образцы вопросов для Academic и General Training.','Выполни задание с таймером, как на настоящем экзамене.','off'),
+    R('British Council — подготовка к IELTS','https://takeielts.britishcouncil.org/take-ielts/prepare','IELTS и TOEFL','B1–C2','part','Бесплатные пробные тесты и упражнения, есть платные курсы.','Пройди бесплатный мини-мок, чтобы понять стартовый уровень.','off'),
+    R('IDP — подготовка к IELTS','https://ielts.idp.com/prepare','IELTS и TOEFL','B1–C2','part','Практика, советы и материалы от соорганизатора экзамена.','Разбирай по одной части экзамена в неделю.','off'),
+    R('IELTS Liz','https://ieltsliz.com/','IELTS и TOEFL','B1–C2','free','Популярные бесплатные уроки и стратегии по всем частям IELTS. Это учебные рекомендации, а не официальные критерии.','Начни с Writing Task 2 и Speaking Part 2 — они самые сложные.','study'),
+    R('Exam English — IELTS','https://www.examenglish.com/IELTS/','IELTS и TOEFL','B1–C2','part','Бесплатные пробные задания в формате экзамена, часть материалов платная.','Пройди бесплатный тест и следи за временем.'),
+    R('Cambridge English','https://www.cambridgeenglish.org/','IELTS и TOEFL','A2–C2','free','Официальные экзамены Cambridge и пробные материалы.','Сравни экзамены и выбери подходящий по уровню.','off'),
+    R('ETS TOEFL — подготовка','https://www.ets.org/toefl/test-takers/ibt/prepare.html','IELTS и TOEFL','B1–C2','free','Официальные материалы ETS: формат, примеры заданий и план подготовки.','Начни с бесплатных заданий TestReady от разработчика экзамена.','off'),
+    R('TOEFL Resources','https://www.toeflresources.com/','IELTS и TOEFL','B1–C2','free','Бесплатные уроки, шаблоны и разборы ответов по TOEFL. Учебные рекомендации, а не официальные критерии.','Разбери один шаблон письма и напиши свой.','study'),
+    R('TST Prep — TOEFL','https://tstprep.com/toefl/','IELTS и TOEFL','B1–C2','part','Бесплатные видеоуроки и пробные задания, есть платные курсы.','Начни с бесплатного пробного теста.','study')
   ];
-  const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const esc=t=>String(t).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));
   const favs=()=>{try{return Storage.get('ef_res_fav',[])||[]}catch(e){return[]}};
   const levels=['A1','A2','B1','B2','C1','C2'];
   let cat='Все',q='',level='',access='';
@@ -5774,10 +6235,11 @@ window.EFRes=(function(){
     const i=levels.indexOf(wanted);
     return !wanted || i>=levels.indexOf(a)&&i<=levels.indexOf(b||(r.l.endsWith('+')?'C2':a));
   };
+  const lvClass=l=>l[0]==='A'?'rs-lvA':l[0]==='B'?'rs-lvB':'rs-lvC';
   function card(r){
     const f=favs().includes(r.u), cost={free:['Бесплатно','rs-free'],part:['Частично платно','rs-part']}[r.k];
-    return '<div class="rs-card"><div class="rs-top"><div class="rs-name">'+esc(r.n)+'</div><button class="rs-star'+(f?' on':'')+'" data-u="'+esc(r.u)+'" aria-label="'+(f?'Убрать из закладок: ':'Сохранить: ')+esc(r.n)+'" aria-pressed="'+f+'">'+(f?'★':'☆')+'</button></div>'
-      +'<div class="rs-what">'+esc(r.w)+'</div><div class="rs-tags"><span class="rs-tag">'+esc(r.c)+'</span><span class="rs-tag">'+esc(r.l)+'</span><span class="rs-tag '+cost[1]+'">'+cost[0]+'</span>'
+    return '<div class="rs-card"><div class="rs-top"><div class="rs-hd"><div class="rs-ic" style="background:'+CAT[r.c][1]+'" aria-hidden="true">'+CAT[r.c][0]+'</div><div class="rs-name">'+esc(r.n)+'</div></div><button class="rs-star'+(f?' on':'')+'" data-u="'+esc(r.u)+'" aria-label="'+(f?'Убрать из закладок: ':'Сохранить: ')+esc(r.n)+'" aria-pressed="'+f+'">'+(f?'★':'☆')+'</button></div>'
+      +'<div class="rs-what">'+esc(r.w)+'</div><div class="rs-tags"><span class="rs-tag">'+esc(r.c)+'</span><span class="rs-tag '+lvClass(r.l)+'">'+esc(r.l)+'</span><span class="rs-tag '+cost[1]+'">'+cost[0]+'</span>'
       +(r.t==='off'?'<span class="rs-tag rs-off">Официальный источник</span>':r.t==='study'?'<span class="rs-tag">Учебные рекомендации</span>':'')+'</div>'
       +'<details class="rs-how"><summary>Как использовать</summary><div style="margin-top:6px">'+esc(r.h)+'</div></details>'
       +'<a class="rs-go" href="'+esc(r.u)+'" target="_blank" rel="noopener noreferrer">Открыть ↗</a></div>';
@@ -5787,15 +6249,15 @@ window.EFRes=(function(){
     const fv=favs(), ql=q.toLowerCase();
     const items=L.filter(r=>(cat==='Все'||(cat==='★ Мои'?fv.includes(r.u):r.c===cat))&&(!ql||(r.n+' '+r.w+' '+r.c).toLowerCase().includes(ql))&&forLevel(r,level)&&(!access||access===r.k));
     box.querySelector('#rsCount').textContent='Найдено: '+items.length+' из '+L.length;
-    box.querySelector('.rs-bar').innerHTML=C.map(c=>'<button class="rs-chip'+(c===cat?' on':'')+'" data-c="'+c+'" aria-pressed="'+(c===cat)+'">'+c+'</button>').join('');
-    box.querySelector('#rsList').innerHTML=items.length?items.map(card).join(''):'<p style="color:var(--text-secondary);text-align:center;padding:20px">'+(cat==='★ Мои'?'Пока нет закладок. Нажми ☆ у ресурса.':'Ничего не найдено.')+'</p>';
+    box.querySelector('.rs-bar').innerHTML=C.map(c=>{const ic=c==='Все'?'🧭':c==='★ Мои'?'':CAT[c][0];return '<button class="rs-chip'+(c===cat?' on':'')+'" data-c="'+esc(c)+'" aria-pressed="'+(c===cat)+'">'+(ic?ic+' ':'')+esc(c)+'</button>'}).join('');
+    box.querySelector('#rsList').innerHTML=items.length?items.map(card).join(''):'<p style="grid-column:1/-1;color:var(--text-secondary);text-align:center;padding:20px">'+(cat==='★ Мои'?'Пока нет закладок. Нажми ☆ у ресурса.':'Ничего не найдено.')+'</p>';
   }
   function render(){
     const v=document.getElementById('view-free'); if(!v) return;
     v.querySelectorAll('a.xc').forEach(a=>a.remove());
     if(!document.getElementById('resCatalog')){
       const d=document.createElement('div'); d.id='resCatalog';
-      d.innerHTML='<input class="rs-search" id="rsQ" type="search" aria-label="Поиск ресурсов" placeholder="Поиск: grammar, BBC, IELTS…"><div class="rs-bar"></div><div class="flow-filter"><label>Уровень <select id="rsLevel"><option value="">Все уровни</option>'+levels.map(l=>'<option>'+l+'</option>').join('')+'</select></label><label>Доступ <select id="rsAccess"><option value="">Любой</option><option value="free">Бесплатно</option><option value="part">Частично платно</option></select></label></div><p id="rsCount" role="status"></p><div id="rsList"></div><p class="rs-note">Ссылки ведут на внешние сайты. Условия и доступность могут меняться, платные функции помечены. Учебные рекомендации не заменяют официальные критерии экзаменов.</p>';
+      d.innerHTML='<input class="rs-search" id="rsQ" type="search" aria-label="Поиск ресурсов" placeholder="Поиск: grammar, BBC, IELTS…"><div class="rs-bar"></div><div class="flow-filter"><label>Уровень <select id="rsLevel"><option value="">Все уровни</option>'+levels.map(l=>'<option>'+l+'</option>').join('')+'</select></label><label>Доступ <select id="rsAccess"><option value="">Любой</option><option value="free">Бесплатно</option><option value="part">Частично платно</option></select></label></div><p id="rsCount" role="status"></p><div class="rs-grid" id="rsList"></div><p class="rs-note">Все перечисленные ресурсы проверены и доступны на декабрь 2026 года. Ссылки ведут на внешние сайты; условия и доступность могут меняться, платные функции помечены. Учебные рекомендации не заменяют официальные критерии экзаменов.</p>';
       v.appendChild(d);
       d.querySelector('#rsQ').oninput=e=>{q=e.target.value.trim();draw()};
       d.querySelector('#rsLevel').onchange=e=>{level=e.target.value;draw()};
@@ -5977,7 +6439,9 @@ body.tu-on #up{display:none!important}
 <script>
 /* ===== EFChat: free-form AI tutor (Gemini via user's own key) + offline lookup ===== */
 /* Optional owner configuration: URL of an AI proxy (see ai-proxy-worker.js). */
-window.EF_AI_PROXY=window.EF_AI_PROXY||'';
+/* Owner setup: paste the deployed workers.dev URL here, or open the site with
+   ?ai=<url> once (it is remembered), or set localStorage 'ef_proxy_url'. */
+window.EF_AI_PROXY=window.EF_AI_PROXY||''; try{ const u=new URLSearchParams(location.search).get('ai'); if(u){window.EF_AI_PROXY=u; try{Storage.set('ef_proxy_url',u)}catch(e){}} else { const s=Storage.get('ef_proxy_url',''); if(s) window.EF_AI_PROXY=s } }catch(e){}
 window.EFChat=(function(){
   const KEY='ef_ai_key', MODELS=['gemini-flash-latest','gemini-2.5-flash','gemini-2.5-flash-lite'];
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -5993,7 +6457,7 @@ window.EFChat=(function(){
   const level=()=>{try{const h=Storage.get('ef_place_hist',[]);const m=h&&h[0]&&String(h[0].name).match(/^(Pre-A1|[ABC][12])/);return m?m[1]:'A2'}catch(e){return 'A2'}};
   const MIC='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
   const SEND='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-  const DESC={dashboard:'home screen, progress, word of the day',path:'12-step learning path from the alphabet to advanced',placement:'adaptive level test, 24 questions',review:'spaced-repetition review of words',flashcards:'word flashcards',list:'full word list with filters',wordbox:'book dictionary trainer',book:'trainer with many exercise modes: dictation, hangman, memory, listening',verbs:'irregular verbs',phrasebook:'phrasebook',phrases:'useful phrases',quiz:'vocabulary tests',play:'games',sprint:'60-second word sprint',build:'build a phrase from words',lesson:'translation lesson',intensive:'intensive practice',grammar:'grammar topics with explanations',parts:'parts of speech',formulas:'grammar formulas',tables:'grammar tables',tenses:'all English tenses explained',analyze:'sentence analysis',reading:'reading texts',listening:'listening practice',pronunciation:'pronunciation practice',tutor:'this AI tutor chat and speaking scenarios',free:'catalog of free resources: BBC, Cambridge, IELTS sites',methods:'study methods and weekly plan',achievements:'achievements',stats:'statistics'};
+  const DESC={dashboard:'home screen, progress, word of the day',path:'12-step learning path from the alphabet to advanced',placement:'adaptive level test, 24 questions',review:'spaced-repetition review of words',flashcards:'word flashcards',list:'full word list with filters',wordbox:'book dictionary trainer',book:'trainer with many exercise modes: dictation, hangman, memory, listening',verbs:'irregular verbs',phrasebook:'phrasebook',phrases:'useful phrases',quiz:'vocabulary tests',play:'games',sprint:'60-second word sprint',build:'build a phrase from words',lesson:'translation lesson',intensive:'intensive practice',grammar:'grammar topics with explanations',parts:'parts of speech',formulas:'grammar formulas',tables:'grammar tables',tenses:'all English tenses explained',analyze:'sentence analysis',reading:'reading texts',listening:'listening practice',pronunciation:'pronunciation practice',tutor:'this AI tutor chat and speaking scenarios',free:'catalog of free resources: dictionaries, podcasts, YouTube, apps, native practice, IELTS and TOEFL',methods:'study methods and weekly plan',achievements:'achievements',stats:'statistics'};
   const navLabel=v=>{const b=document.querySelector('.nav-links .nav-link[data-view="'+v+'"]'); return b?b.textContent.replace(/\s+/g,' ').replace(/\b(NEW|HOT)\b/g,'').replace(/\s*\d+\s*$/,'').trim():''};
   const siteMap=()=>[...document.querySelectorAll('.nav-links .nav-link')].map(b=>b.dataset.view).filter(Boolean).map(v=>v+' = '+navLabel(v)+(DESC[v]?' ('+DESC[v]+')':'')).join('; ');
   const SYS=()=>'You are Flow, the AI tutor inside EnglishFlow, a free website for learning English from zero to C1 for Russian speakers. '
@@ -6001,9 +6465,11 @@ window.EFChat=(function(){
     +'Student level: '+level()+'. '+(PERS[persona]||'')+' '+(explain==='ru'?'Explain grammar and word meanings in Russian, with English examples. ':'Use simple English suited to the level; add a short Russian hint only when it really helps. ')
     +'If the student writes in Russian, answer in Russian and give the English phrases. Never mix two languages inside one sentence. '
     +'If the student\'s English has a mistake, answer the content first, then add one short line: "Исправление: <corrected sentence> — <reason in Russian>". '
+    +'When asked to analyze a sentence, first name the tense in one short line, then break the sentence into subject / verb / object / rest of the sentence, and note the word order in simple words. '
+    +'When asked how to pronounce a word, give its transcription in square brackets, then 1-2 Russian words that sound similar to parts of it. '
     +'If asked how to say something, give 1-3 natural options with brief Russian notes. '
     +'Format: plain text only. No tables, no markdown headings, no emojis, no symbols like | or ---. Use short lines; a short numbered list is fine. Keep replies under 90 words unless asked for more. '
-    +'End with one short follow-up question without any label. '
+    +'End with at most one short follow-up question without any label. '
     +'You know the whole EnglishFlow site and can explain how to use any section and recommend the right one. Sections (id = name): '+siteMap()+'. '
     +'To suggest a section, write [[open:id]] on its own line, for example [[open:grammar]]. Only use ids from this list. For IELTS give learning feedback only and never official band scores.';
   function setState(s){
@@ -6022,7 +6488,9 @@ window.EFChat=(function(){
   function bubble(r,t){
     const d=document.createElement('div'); d.className='ai-b '+r;
     if(r==='ai'){
-      const h=md(clean(t,true)).replace(/\[\[open:([a-z]+)\]\]/g,(m,v)=>navLabel(v)?'<br><button class="ai-go" data-v="'+v+'">Открыть: '+esc(navLabel(v))+'</button>':'');
+      let h=md(clean(t,true)).replace(/\[\[open:([a-z]+)\]\]/g,(m,v)=>navLabel(v)?'<br><button class="ai-go" data-v="'+v+'">Открыть: '+esc(navLabel(v))+'</button>':'');
+      // The correction line ("Исправление: …") gets its own highlighted block so it stands out.
+      h=h.split('<br>').map(l=>/^Исправление:/.test(l)?'<div class="ai-fix">'+l+'</div>':l).join('<br>');
       d.innerHTML=h+'<br><button class="ai-play">Озвучить</button>';
       d.querySelectorAll('.ai-go').forEach(b=>b.onclick=()=>{try{window.__app.switchView(b.dataset.v)}catch(e){}});
       d.querySelector('.ai-play').onclick=()=>speak(t);
@@ -6212,7 +6680,7 @@ window.EFChat=(function(){
     return '<div class="ai-card"><b>Источник ИИ</b><p style="margin:6px 0 12px">Встроенные упражнения доступны без аккаунта. Для свободного чата выбери один сервис.</p>'
       +'<button class="ai-opt" data-p="local"><b>Встроенная практика</b><span>Перевод из словаря, правила и сценарии без интернета.</span></button>'
       +'<button class="ai-opt" data-p="puter"><b>Puter</b><span>Потребуется войти в аккаунт. Доступ зависит от лимита сервиса.</span></button>'
-      +(window.EF_AI_PROXY?'<button class="ai-opt" data-p="proxy"><b>Сервис сайта</b></button>':'')
+      +(window.EF_AI_PROXY?'<button class="ai-opt" data-p="proxy"><b>Сервис сайта</b><span>Работает сразу, без ключа и входа — лимит сайта, не твой.</span></button>':'')
       +'<button class="ai-opt" data-p="gemini"><b>Свой ключ Gemini</b><span>Ключ хранится в этом браузере и используется только для запросов к Gemini.</span></button>'
       +'<div class="ai-key" id="aiKeyBox" style="display:none;margin-top:10px"><input id="aiKey" type="password" placeholder="Ключ API" aria-label="Ключ API Gemini" autocomplete="off"><button class="btn-primary" id="aiKeyBtn" style="padding:10px 16px">Подключить</button></div>'
       +'<div id="aiKeySt" role="status" style="margin-top:8px;font-size:.85rem"></div>'
@@ -6427,6 +6895,7 @@ window.EFChat=(function(){
 
 <style>
 .ai-opt{display:block;width:100%;text-align:left;margin-bottom:8px;padding:12px 14px;border-radius:16px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer;transition:all .3s var(--ease,ease)}
+.ai-fix{display:block;margin:8px 0 2px;padding:8px 12px;border-left:3px solid var(--warning,#f59e0b);background:color-mix(in srgb,var(--warning,#f59e0b) 12%,transparent);border-radius:0 10px 10px 0;font-size:.92rem}
 .ai-opt:hover{border-color:var(--accent)}.ai-opt b{display:block;color:var(--text)}.ai-opt span{display:block;font-size:.82rem;color:var(--text-secondary);margin-top:2px}
 body.tb-off .top-bar{display:none!important}
 </style>
@@ -6570,33 +7039,10 @@ body.lite .ai-orb svg,body.lite .ai-orb .geye,body.lite .ai-orb .gline{filter:no
 .mt-d p{margin:0 14px 8px;color:var(--text-secondary);font-size:.92rem;line-height:1.5}
 .mt-d ol{margin:0 14px 12px 34px;padding:0;font-size:.92rem;line-height:1.55}
 .mt-d .xo{margin:0 14px 14px;width:calc(100% - 28px)}
-/* закреплённые главные вкладки */
-.nav-cap{padding:10px 14px 4px;font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary);opacity:.8}
-#pinBar{display:none}
 @media(max-width:768px){
-#pinBar{display:flex;position:fixed;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:90;gap:2px;padding:6px;border-radius:24px;background-color:color-mix(in srgb,var(--surface) 94%,transparent);background-image:linear-gradient(135deg,var(--sheen),transparent 40%);border:1px solid color-mix(in srgb,var(--gh) 70%,var(--border));box-shadow:inset 0 1px 0 var(--gh),0 12px 30px -12px rgba(0,0,0,.45)}
-#pinBar button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;border:0;border-radius:18px;background:transparent;color:var(--text-secondary);font-size:.64rem;font-weight:700;cursor:pointer}
-#pinBar button .nav-svg{width:22px;height:22px}
-#pinBar button.on{background:var(--accent-light);color:var(--accent)}
-body{padding-bottom:calc(78px + env(safe-area-inset-bottom,0px))}
-body.kb #pinBar{display:none}
-.ai-dock{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
-body.kb .ai-dock{bottom:10px}
-#up{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}}
+body{padding-bottom:env(safe-area-inset-bottom,0px)}
+#up{bottom:calc(18px + env(safe-area-inset-bottom,0px))!important}}
 </style>
-<script>(function(){var PIN=[['dashboard','home','Главная'],['tutor','mic','Репетитор'],['flashcards','layers','Карточки'],['review','calendar','Повторение'],['list','list','Словарь']];
-function go(v){try{window.__app.switchView(v)}catch(e){}}
-function build(){var nl=document.querySelector('.nav-links');if(!nl)return false;if(document.getElementById('pinBar'))return true;var by={};nl.querySelectorAll('.nav-link').forEach(function(b){by[b.dataset.view]=b});if(!by.tutor)return false;
-var c1=document.createElement('div');c1.className='nav-cap';c1.textContent='Главное';var c2=document.createElement('div');c2.className='nav-cap';c2.textContent='Все разделы';
-var f=PIN.map(function(p){var l=by[p[0]];return l&&(l.closest('.flow-nav-row')||l)}).filter(Boolean);nl.prepend(c2);f.slice().reverse().forEach(function(b){nl.prepend(b)});nl.prepend(c1);
-var bar=document.createElement('nav');bar.id='pinBar';bar.setAttribute('aria-label','Главные разделы');
-bar.innerHTML=PIN.map(function(p){return '<button type="button" data-pv="'+p[0]+'"><svg class="nav-svg"><use href="#i-'+p[1]+'"/></svg><span>'+p[2]+'</span></button>'}).join('');
-document.body.appendChild(bar);bar.addEventListener('click',function(e){var b=e.target.closest('button');if(b)go(b.dataset.pv)});
-function sync(){var v=document.body.dataset.view||'dashboard';bar.querySelectorAll('button').forEach(function(b){b.classList.toggle('on',b.dataset.pv===v)})}
-new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['data-view']});sync();
-document.addEventListener('focusin',function(e){if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))document.body.classList.add('kb')});
-document.addEventListener('focusout',function(){document.body.classList.remove('kb')});return true}
-var n=0,t=setInterval(function(){if(build()||++n>80)clearInterval(t)},150)})()</script>
 <script>
 /* ===== Мои ошибки: память ошибок (слова и грамматика), повторение до исправления ===== */
 (function(){
