@@ -5830,6 +5830,8 @@ window.EFVoice=(function(){
     if(!v.localService) k+=6;
     if(/compact|espeak|robot|novelty/i.test(n)) k-=60;
     if(accent&&norm(v.lang).toLowerCase()===accent.toLowerCase()) k+=80;
+    // Совпадение хотя бы по первому подкоду языка: en-GB-голос лучше ru для en-GB.
+    if(accent&&norm(v.lang).toLowerCase().split('-')[0]===accent.toLowerCase().split('-')[0]) k+=25;
     return k;
   }
   function pick(lang,name){
@@ -5845,7 +5847,7 @@ window.EFVoice=(function(){
       if(p.length>90){p.split(/(?<=,)\s+/).forEach(x=>x.trim()&&out.push(x.trim()))}else out.push(p)});
     return out;
   }
-  let nat=null,natLoading=null,natCtx=null,natSrc=null,natCfg={voice:'af_heart',speed:1};
+  let nat=null,natLoading=null,natCtx=null,natSrc=null,natCfg={voice:'af_heart',speed:1,pitch:1};
   let nextAttempt=0;
   function prepareAudio(){
     try{
@@ -5853,7 +5855,7 @@ window.EFVoice=(function(){
       if(natCtx.state==='suspended')natCtx.resume().catch(()=>{});
     }catch(e){}
   }
-  const eng=()=>{try{return Storage.get('ef_voice_engine','natural')||'natural'}catch(e){return 'natural'}};
+  const eng=()=>{try{return Storage.get('ef_voice_engine','device')||'device'}catch(e){return 'device'}};
   async function loadNatural(cb){
     if(nat) return nat; if(natLoading) return natLoading;
     natLoading=(async()=>{ try{
@@ -5903,7 +5905,10 @@ window.EFVoice=(function(){
       if(!syn){res();return}
       const my=++token; try{syn.resume()}catch(e){} try{syn.cancel()}catch(e){}
       const c=cfg(), ru=lang==='ru', v=pick(ru?'ru':'en',ru?null:c.voiceName), parts=split(text);
-      const base=(opts&&opts.rate)||c.rate||0.92; let i=0, done=false;
+      // Темп и высота: opts перекрывают всё, затем настройки, затем характер персонажа (natCfg).
+      const base=(opts&&opts.rate)||c.rate||(ru?0.92:Math.max(.7,Math.min(1.2,natCfg.speed||1)));
+      const pit=Math.max(.4,Math.min(1.6,(opts&&opts.pitch)||natCfg.pitch||1));
+      let i=0, done=false;
       const fin=()=>{if(!done){done=true;clearTimeout(timeout);res()}};
       const timeout=setTimeout(fin,3000+String(text).length*140);
       const next=()=>{
@@ -5911,7 +5916,7 @@ window.EFVoice=(function(){
         const p=parts[i++], last=i===parts.length, u=new SpeechSynthesisUtterance(p);
         u.lang=v?norm(v.lang):(ru?'ru-RU':(c.accent||'en-US')); if(v)u.voice=v;
         u.rate=Math.max(.5,Math.min(1.4,ru?base+.05:base));
-        u.pitch=/\?$/.test(p)?1.1:/!$/.test(p)?1.06:(last&&/[.]$/.test(p)?.96:1);
+        u.pitch=Math.max(.4,Math.min(1.8,pit*(/\?$/.test(p)?1.1:/!$/.test(p)?1.06:(last&&/[.]$/.test(p)?.96:1))));
         u.onend=()=>setTimeout(next,/[.!?]$/.test(p)?240:120); u.onerror=()=>setTimeout(next,0);
         try{syn.speak(u)}catch(e){fin()}
       };
@@ -5944,12 +5949,12 @@ window.populateVoices=function(){
     const a=d.querySelector('#settingAccent'); a.value=cur;
     a.onchange=()=>{try{const s=Storage.getSettings(); s.accent=a.value; s.voiceName=''; Storage.setSettings(s)}catch(e){} sel.value=''; EFVoice.speak('Hello! This is how I sound. Nice to meet you.')};
     const engine=document.createElement('label');
-    engine.innerHTML='Тип озвучки <select id="flowVoiceEngine"><option value="natural">Естественная · английский</option><option value="device">Голос устройства</option></select>';
+    engine.innerHTML='Тип озвучки <select id="flowVoiceEngine"><option value="device">Голос устройства · сразу, без скачивания</option><option value="natural">Естественная нейро-модель · по желанию</option></select>';
     engine.style.cssText=lab.style.cssText;
     d.after(engine);
     const status=document.createElement('p');status.id='flowVoiceStatus';status.setAttribute('role','status');engine.after(status);
     const eSel=engine.querySelector('select');
-    const sync=()=>{eSel.value=EFVoice.engine();status.textContent='Естественная озвучка загружается при первом использовании. Ручной выбор голоса и австралийский акцент используют голос устройства.'};
+    const sync=()=>{eSel.value=EFVoice.engine();status.textContent='По умолчанию — лучший голос устройства: работает сразу, без скачивания. Естественная нейро-модель включается вручную и скачивается один раз.'};
     document.getElementById('settingsBtn').addEventListener('click',sync);
     sync();
     eSel.onchange=()=>{EFVoice.stop();Storage.set('ef_voice_engine',eSel.value)};
@@ -6478,7 +6483,8 @@ window.EFChat=(function(){
     +'You know the whole EnglishFlow site and can explain how to use any section and recommend the right one. Sections (id = name): '+siteMap()+'. '
     +'To suggest a section, write [[open:id]] on its own line, for example [[open:grammar]]. Only use ids from this list. For IELTS give learning feedback only and never official band scores.';
   function setState(s){
-    state=s; const o=$('aiOrb'); if(o) o.className='ai-orb '+s+' m-'+persona+' k-'+kind; const t=$('aiSt'); if(t) t.textContent=LAB[s];
+    // offend живёт поверх состояния — не затирать его при смене состояния орба.
+    state=s; const o=$('aiOrb'); if(o) o.className='ai-orb '+s+' m-'+persona+' k-'+kind+(o.classList.contains('offend')?' offend':''); const t=$('aiSt'); if(t) t.textContent=LAB[s];
     const log=$('aiLog'); if(!log) return; const d=$('aiTyping');
     if(s==='thinking'&&!d){const x=document.createElement('div'); x.id='aiTyping'; x.className='ai-b ai ai-dots'; x.innerHTML='<i></i><i></i><i></i>'; log.appendChild(x); x.scrollIntoView({block:'nearest',behavior:'smooth'})}
     if(s!=='thinking'&&d) d.remove();
@@ -6630,23 +6636,29 @@ window.EFChat=(function(){
     if(id!==turn)return;
     setState('idle');addMsg('ai',reply);
     if(fallback&&msgs.length)msgs.at(-1).local=true;
+    if(fallback&&practiceState&&practiceState.offence){practiceState.offence=false;offend()}
     if(voiceOn)speak(reply);
     $('aiIn')?.focus({preventScroll:true});
   }
-  const micMsg=c=>({'not-allowed':'Нет доступа к микрофону. Нажми на значок замка в адресной строке, затем «Разрешения», «Микрофон», «Разрешить». Можно также диктовать клавиатурой: значок микрофона на клавиатуре Gboard.','service-not-allowed':'Браузер не разрешил распознавание речи. Проверь разрешение для микрофона или диктуй клавиатурой (значок микрофона на Gboard).','no-speech':'Я не услышал речь. Нажми на микрофон и говори сразу после того, как шар станет красным. Проверь, что выбран нужный язык: English или Русский.','audio-capture':'Микрофон не найден или занят другим приложением. Закрой другие приложения с записью звука.','network':'Распознавание речи в Chrome работает через интернет. Проверь подключение.','language-not-supported':'Для этого языка нет распознавания в твоём браузере. Переключи язык кнопкой English / Русский.','aborted':''}[c]||'Не удалось распознать речь ('+(c||'ошибка')+'). Попробуй ещё раз или диктуй клавиатурой.');
-  function listen(){
+  const micMsg=c=>({'not-allowed':'Нет доступа к микрофону. Нажми на значок замка в адресной строке, затем «Разрешения», «Микрофон», «Разрешить». Можно также диктовать клавиатурой: значок микрофона на клавиатуре Gboard.','service-not-allowed':'Браузер не разрешил распознавание речи. Проверь разрешение для микрофона или диктуй клавиатурой (значок микрофона на Gboard).','no-speech':'Я не услышал речь. Поднеси микрофон ближе и говори сразу после того, как шар станет красным. Проверь доступ к микрофону (замок в адресной строке) и язык: English или Русский.','audio-capture':'Микрофон не найден или занят другим приложением. Закрой другие приложения с записью звука.','network':'Распознавание речи в Chrome работает через интернет. Проверь подключение.','language-not-supported':'Для этого языка нет распознавания в твоём браузере. Переключи язык кнопкой English / Русский.','aborted':''}[c]||'Не удалось распознать речь ('+(c||'ошибка')+'). Попробуй ещё раз или диктуй клавиатурой.');
+  function listen(retried){
     if(!SR){addMsg('err','В этом браузере нет распознавания речи. Открой сайт в Chrome или диктуй клавиатурой (значок микрофона на Gboard).');return}
     if(state==='listening'){try{rec&&rec.stop()}catch(e){} setState('idle'); return}
     if(busy) return; stopSp(); try{rec&&rec.abort&&rec.abort()}catch(e){}
     rec=new SR(); rec.lang=lang; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1;
-    let got=false; const me=rec;
-    setTimeout(()=>{ if(state==='listening'&&rec===me){ try{me.stop()}catch(e){} setState('idle'); if(!got) noSpeech('no-speech') } },12000);
+    let got=false; const me=rec, again=!!retried;
+    // Одна тихая повторная попытка: recognition иногда обрывается сразу после старта.
+    const retry=()=>{ if(busy||callOn||ex||rec!==me) return; setTimeout(()=>{ if(!busy&&state==='idle'&&!callOn&&!ex&&rec===me) listen(true) },350) };
+    const hint=()=>addMsg('err','Всё ещё не слышу речь. Поднеси микрофон ближе, проверь доступ к микрофону (замок в адресной строке) или переключи язык кнопками English / Русский ниже — иногда распознавание слушает не тот язык.');
+    setTimeout(()=>{ if(state==='listening'&&rec===me){ try{me.stop()}catch(e){} setState('idle'); if(!got){ if(callOn||ex) noSpeech('no-speech'); else if(again) hint(); else retry() } } },12000);
     rec.onresult=e=>{
       let fin='',inter=''; for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i]; if(r.isFinal) fin+=r[0].transcript; else inter+=r[0].transcript}
       const inp=$('aiIn'); if(inter&&inp) inp.value=inter;
       if(fin){ got=true; callFail=0; if(inp) inp.value=''; setState('idle'); send(fin) }
     };
-    rec.onerror=e=>{ got=true; setState('idle'); noSpeech(e&&e.error) };
+    rec.onerror=e=>{ got=true; setState('idle'); const c=e&&e.error;
+      if(c==='no-speech'||c==='aborted'){ if(callOn||ex) noSpeech(c); else if(again) hint(); else retry(); return }
+      noSpeech(c) };
     rec.onend=()=>{ if(state==='listening'){ setState('idle'); if(!got) noSpeech('no-speech') } };
     try{rec.start(); setState('listening')}catch(e){setState('idle'); addMsg('err',micMsg('audio-capture'))}
   }
@@ -6699,62 +6711,72 @@ window.EFChat=(function(){
     try{const st=Storage.getSettings(); st.voiceName=nm; Storage.setSettings(st)}catch(e){}
     const b=$('aiVP'); if(b) b.textContent=vpLabel(); stopSp(); EFVoice.speak('Hello! This is how I sound. Nice to meet you.');
   }
+  /* Персонажи «в одном стиле»: у каждого есть обычное лицо (mn), злое (ma),
+     доброе (mk), «говорящий» рот (mtalk) и служебные группы для анимаций
+     (mbody/mhead/meyes/mpup/msteam/mspark/mdots/mwaves). Все анимации —
+     transform/opacity в CSS: без перерисовки макета, плавно на телефоне. */
   const MASCOTS={
-  flow:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="fh${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d5deee"/></linearGradient><linearGradient id="fs${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#243247"/><stop offset="1" stop-color="#0a101c"/></linearGradient></defs>
-  <ellipse cx="100" cy="184" rx="58" ry="5" fill="#000" opacity=".14"/>
-  <g class="mbody"><path d="M44 186c0-28 24-42 56-42s56 14 56 42z" fill="url(#fh${u})" stroke="currentColor" stroke-width="5"/><rect x="80" y="150" width="40" height="9" rx="4.5" fill="currentColor"/><circle cx="100" cy="172" r="5" fill="currentColor" opacity=".8"/></g>
-  <g class="mhead"><line x1="100" y1="22" x2="100" y2="42" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle class="mbulb" cx="100" cy="16" r="8" fill="currentColor"/><circle cx="97" cy="13" r="2.5" fill="#fff" opacity=".85"/>
-  <rect class="mear" x="20" y="76" width="17" height="40" rx="8.5" fill="currentColor"/><rect class="mear" x="163" y="76" width="17" height="40" rx="8.5" fill="currentColor"/>
-  <rect x="31" y="40" width="138" height="108" rx="40" fill="url(#fh${u})" stroke="currentColor" stroke-width="5"/>
-  <rect x="46" y="54" width="108" height="80" rx="30" fill="url(#fs${u})"/><path d="M56 63q44-13 88 0" stroke="#fff" stroke-opacity=".13" stroke-width="7" fill="none" stroke-linecap="round"/>
-  <g class="mn"><g class="meyes"><ellipse class="geye" cx="76" cy="92" rx="9.5" ry="13"/><ellipse class="geye" cx="124" cy="92" rx="9.5" ry="13"/></g><path class="gline mmouth" d="M88 118q12 9 24 0"/></g>
-  <g class="ma"><g class="meyes"><path class="geye" d="M60 78l30 11v16l-30-6z"/><path class="geye" d="M140 78l-30 11v16l30-6z"/></g><path class="gline mmouth" d="M84 120l4-5 6 5 6-5 6 5 6-5 6 5 4-5"/></g>
-  <g class="mk"><g class="meyes"><path class="gline" d="M64 98q12-20 24 0"/><path class="gline" d="M112 98q12-20 24 0"/></g><path class="gline mmouth" d="M84 112q16 18 32 0"/><circle cx="62" cy="116" r="6" fill="#fb7185" opacity=".6"/><circle cx="138" cy="116" r="6" fill="#fb7185" opacity=".6"/></g>
-  <rect class="mtalk geye" x="90" y="112" width="20" height="12" rx="6"/></g>
-  <g class="ma msteam"><circle cx="16" cy="62" r="7"/><circle cx="8" cy="46" r="5"/><circle cx="184" cy="62" r="7"/><circle cx="192" cy="46" r="5"/></g>
-  <g class="mk mspark"><path d="M22 36l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M178 30l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
-  <g class="mdots"><circle cx="150" cy="30" r="4"/><circle cx="164" cy="20" r="5"/><circle cx="180" cy="8" r="6"/></g>
-  <g class="mwaves"><path d="M8 80q-8 16 0 32"/><path d="M0 72q-14 24 0 48"/><path d="M192 80q8 16 0 32"/><path d="M200 72q14 24 0 48"/></g></svg>`,
-  fox:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="xo${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fb923c"/><stop offset="1" stop-color="#ea580c"/></linearGradient></defs>
-  <ellipse cx="100" cy="184" rx="58" ry="5" fill="#000" opacity=".14"/>
-  <g class="mbody"><path d="M40 187c0-30 26-44 60-44s60 14 60 44z" fill="#475569"/><path d="M84 146q16 14 32 0l-6 38h-20z" fill="#fff"/><path d="M58 146q42 22 84 0v15q-42 22-84 0z" fill="currentColor"/></g>
-  <g class="mhead"><path d="M44 74L36 14 86 46z" fill="url(#xo${u})"/><path d="M52 64L47 30 74 48z" fill="#7c2d12"/><path d="M156 74L164 14 114 46z" fill="url(#xo${u})"/><path d="M148 64L153 30 126 48z" fill="#7c2d12"/>
-  <path d="M34 96c0-32 30-56 66-56s66 24 66 56c0 22-14 40-30 50-11 6-23 9-36 9s-25-3-36-9c-16-10-30-28-30-50z" fill="url(#xo${u})"/>
-  <path d="M100 100c-10 0-22 10-32 20-8 8-22 12-32 6 2 14 14 24 30 30 10 6 22 9 34 9s24-3 34-9c16-6 28-16 30-30-10 6-24 2-32-6-10-10-22-20-32-20z" fill="#fff7ed"/>
-  <ellipse cx="74" cy="92" rx="13" ry="14" fill="#fff"/><ellipse cx="126" cy="92" rx="13" ry="14" fill="#fff"/>
-  <g class="mn"><g class="meyes"><circle cx="75" cy="93" r="7" fill="#1f2937"/><circle cx="125" cy="93" r="7" fill="#1f2937"/><circle cx="77" cy="90" r="2.4" fill="#fff"/><circle cx="127" cy="90" r="2.4" fill="#fff"/></g><path class="dline mmouth" d="M88 130q12 9 24 0"/><path class="dline" d="M58 78q16-8 32 0M110 78q16-8 32 0" /></g>
-  <g class="ma"><g class="meyes"><circle cx="78" cy="96" r="6" fill="#1f2937"/><circle cx="122" cy="96" r="6" fill="#1f2937"/></g><path d="M60 76l32 12M140 76l-32 12" stroke="#1f2937" stroke-width="7" stroke-linecap="round"/><path class="dline mmouth" d="M86 134q14-10 28 0"/><path d="M95 131l3 8 3-8z" fill="#fff" stroke="#1f2937" stroke-width="1.5"/></g>
-  <g class="mk"><g class="meyes"><path class="dline" d="M63 96q12-16 24 0M113 96q12-16 24 0"/></g><path d="M86 126q14 22 28 0z" fill="#7f1d1d"/><path d="M93 135q7-6 14 0q-7 5-14 0z" fill="#fb7185"/><circle cx="58" cy="112" r="7" fill="#fb7185" opacity=".5"/><circle cx="142" cy="112" r="7" fill="#fb7185" opacity=".5"/></g>
-  <ellipse cx="100" cy="116" rx="10" ry="7" fill="#1f2937"/><ellipse cx="97" cy="113.5" rx="3.5" ry="1.8" fill="#fff" opacity=".6"/><path d="M100 123v4" stroke="#1f2937" stroke-width="3" stroke-linecap="round"/>
-  <path d="M38 112l-20-5M38 120l-21 3M162 112l20-5M162 120l21 3" stroke="#7c2d12" stroke-width="2.5" stroke-linecap="round" opacity=".7"/>
-  <ellipse class="mtalk" cx="100" cy="133" rx="9" ry="7" fill="#7f1d1d"/></g>
-  <g class="ma msteam"><circle cx="20" cy="56" r="7"/><circle cx="10" cy="40" r="5"/><circle cx="180" cy="56" r="7"/><circle cx="190" cy="40" r="5"/></g>
-  <g class="mk mspark"><path d="M20 30l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M180 26l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
-  <g class="mdots"><circle cx="150" cy="28" r="4"/><circle cx="164" cy="18" r="5"/><circle cx="180" cy="6" r="6"/></g>
-  <g class="mwaves"><path d="M12 80q-8 16 0 32"/><path d="M2 72q-14 24 0 48"/><path d="M188 80q8 16 0 32"/><path d="M198 72q14 24 0 48"/></g></svg>`,
-  owl:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="ow${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b45309"/><stop offset="1" stop-color="#78350f"/></linearGradient></defs>
-  <ellipse cx="100" cy="184" rx="56" ry="5" fill="#000" opacity=".14"/>
-  <g class="mbody"><path d="M36 120q-6 44 22 62h84q28-18 22-62-6-60-64-60T36 120z" fill="url(#ow${u})"/><ellipse cx="100" cy="140" rx="40" ry="42" fill="#fde68a"/><path d="M76 116q6 6 12 0m12 0q6 6 12 0m-30 16q6 6 12 0m12 0q6 6 12 0m-18 16q6 6 12 0m-30 0q6 6 12 0" stroke="#d97706" stroke-width="3" fill="none" stroke-linecap="round" opacity=".7"/><path d="M34 104q-18 30 4 64q8-30 10-58z" fill="#78350f"/><path d="M166 104q18 30-4 64q-8-30-10-58z" fill="#78350f"/><path d="M80 184l-4 6h18l-2-6zM108 184l-2 6h18l-4-6z" fill="#f59e0b"/></g>
-  <g class="mhead"><path d="M46 70L38 30 82 54z" fill="#78350f"/><path d="M154 70L162 30 118 54z" fill="#78350f"/>
-  <ellipse cx="100" cy="92" rx="62" ry="50" fill="url(#ow${u})"/><path d="M100 62c-30 0-44 18-44 36 22 10 66 10 88 0 0-18-14-36-44-36z" fill="#fcd34d" opacity=".25"/>
-  <circle cx="70" cy="90" r="25" fill="#fff7ed" stroke="#78350f" stroke-width="5"/><circle cx="130" cy="90" r="25" fill="#fff7ed" stroke="#78350f" stroke-width="5"/>
-  <g class="mn"><g class="meyes"><circle cx="72" cy="92" r="11" fill="#111827"/><circle cx="128" cy="92" r="11" fill="#111827"/><circle cx="76" cy="87" r="3.4" fill="#fff"/><circle cx="132" cy="87" r="3.4" fill="#fff"/></g></g>
-  <g class="ma"><g class="meyes"><circle cx="74" cy="96" r="9" fill="#111827"/><circle cx="126" cy="96" r="9" fill="#111827"/><circle cx="77" cy="92" r="2.6" fill="#fff"/><circle cx="129" cy="92" r="2.6" fill="#fff"/></g><path d="M42 62q30-4 54 24L92 68z" fill="#78350f" opacity="0"/><path d="M44 70l54 22v-14L52 56zM156 70l-54 22v-14l46-22z" fill="#451a03"/></g>
-  <g class="mk"><g class="meyes"><path d="M56 96q14-20 28 0M116 96q14-20 28 0" stroke="#111827" stroke-width="6" fill="none" stroke-linecap="round"/></g><circle cx="50" cy="114" r="7" fill="#fb7185" opacity=".55"/><circle cx="150" cy="114" r="7" fill="#fb7185" opacity=".55"/></g>
-  <path d="M100 98l-11 15q11 8 22 0z" fill="#f59e0b" stroke="#b45309" stroke-width="2"/><ellipse class="mtalk" cx="100" cy="120" rx="8" ry="6" fill="#7c2d12"/>
-  <g fill="none" stroke="#1f2937" stroke-width="3.5"><circle cx="70" cy="90" r="29" opacity=".9"/><circle cx="130" cy="90" r="29" opacity=".9"/><path d="M99 88h2"/></g>
-  <path d="M34 46l66-26 66 26-66 26z" fill="#1f2937"/><path d="M70 60v14q30 14 60 0V60" fill="#111827"/><path d="M166 46v22" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><circle cx="166" cy="72" r="5" fill="currentColor"/></g>
-  <g class="ma msteam"><circle cx="20" cy="62" r="7"/><circle cx="10" cy="46" r="5"/><circle cx="180" cy="62" r="7"/><circle cx="190" cy="46" r="5"/></g>
-  <g class="mk mspark"><path d="M18 26l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M182 24l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
-  <g class="mdots"><circle cx="150" cy="28" r="4"/><circle cx="164" cy="18" r="5"/><circle cx="180" cy="6" r="6"/></g>
-  <g class="mwaves"><path d="M12 80q-8 16 0 32"/><path d="M2 72q-14 24 0 48"/><path d="M188 80q8 16 0 32"/><path d="M198 72q14 24 0 48"/></g></svg>`};
-  const KNAME={flow:'Флоу',fox:'Лис',owl:'Сова'}, MNAME={angry:'Злой',normal:'Обычный',kind:'Добрый'}, KV={flow:'af_heart',fox:'am_adam',owl:'af_bella'}, MSP={angry:1.05,normal:1,kind:.95};
-  const PERS={angry:'Act as a strict, no-nonsense English teacher and IELTS-style examiner: formal, brief and demanding. Point out every mistake directly but fairly, praise rarely, stay in character. Never insult the student.',normal:'Be a clear, calm and neutral teacher.',kind:'Be warm, encouraging and patient.'};
-  const eng=()=>{try{return Storage.get('ef_voice_engine','natural')||'natural'}catch(e){return 'natural'}};
-  const settingsBar=()=>'<button class="ai-cfg" id="aiCfg"></button><div class="ai-cfgp" id="aiCfgP"><div class="ai-cl">Персонаж</div><div class="ai-kds">'+Object.keys(KNAME).map(k=>'<button class="ai-kd" data-kd="'+k+'"><div class="ai-orb mini idle m-normal">'+MASCOTS[k]('k'+k)+'</div><span>'+KNAME[k]+'</span></button>').join('')+'</div><div class="ai-cl">Характер</div><div class="ai-row">'+Object.keys(MNAME).map(k=>'<button class="ai-md" data-md="'+k+'">'+MNAME[k]+'</button>').join('')+'</div><div class="ai-cl">Голос</div><div class="ai-row"><button class="ai-eng" data-eng="device">Голос телефона</button><button class="ai-eng" data-eng="natural">Естественный</button></div><div id="aiNatSt" class="ai-nat">Модель для английского загружается при первом использовании. Для русского используется голос устройства.</div></div><div class="ai-act"><button class="ai-actb" id="aiCall">Позвонить</button><button class="ai-actb" id="aiExam">Экзамен IELTS</button><button class="ai-actb" id="aiSum">Итог разговора</button></div>';
+  drop:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="drB${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e7fbff"/><stop offset=".55" stop-color="#a5e8f5"/><stop offset="1" stop-color="#5fc6dd"/></linearGradient></defs>
+  <ellipse cx="100" cy="182" rx="42" ry="6" fill="#000" opacity=".12"/>
+  <g class="mbody"><path d="M100 22c20 26 44 50 50 84 8 46-22 72-50 72s-58-26-50-72c6-34 30-58 50-84z" fill="url(#drB${u})" stroke="#0f5e73" stroke-width="4.5" stroke-linejoin="round"/><path d="M100 30c17 23 36 44 42 72" stroke="#fff" stroke-opacity=".65" stroke-width="7" fill="none" stroke-linecap="round"/><ellipse cx="82" cy="150" rx="24" ry="9" fill="#0f5e73" opacity=".12"/></g>
+  <g class="mhead">
+  <g class="mn"><g class="meyes"><circle cx="79" cy="100" r="14" fill="#fff"/><circle cx="121" cy="100" r="14" fill="#fff"/><g class="mpup"><circle cx="79" cy="100" r="7" class="geye"/><circle cx="121" cy="100" r="7" class="geye"/><circle cx="82" cy="97" r="2.6" fill="#fff" opacity=".9"/><circle cx="124" cy="97" r="2.6" fill="#fff" opacity=".9"/></g></g><path class="gline mmouth" d="M88 122q12 9 24 0"/><circle cx="64" cy="116" r="6" fill="#fb7185" opacity=".35"/><circle cx="136" cy="116" r="6" fill="#fb7185" opacity=".35"/></g>
+  <g class="ma"><g class="meyes"><circle cx="79" cy="102" r="11" fill="#fff"/><circle cx="121" cy="102" r="11" fill="#fff"/><g class="mpup"><circle cx="79" cy="103" r="5.5" class="geye"/><circle cx="121" cy="103" r="5.5" class="geye"/></g></g><path class="gline" d="M64 86l24 8M136 86l-24 8"/><path class="gline mmouth" d="M88 124l6-5 6 5 6-5 6 5 6-5"/></g>
+  <g class="mk"><g class="meyes"><path class="gline" d="M68 100q11-12 22 0M110 100q11-12 22 0"/></g><path class="gline mmouth" d="M84 118q16 16 32 0"/><circle cx="62" cy="114" r="7" fill="#fb7185" opacity=".5"/><circle cx="138" cy="114" r="7" fill="#fb7185" opacity=".5"/></g>
+  <ellipse class="mtalk geye" cx="100" cy="123" rx="9" ry="6.5"/></g>
+  <g class="ma msteam"><circle cx="34" cy="52" r="7"/><circle cx="24" cy="36" r="5"/><circle cx="166" cy="52" r="7"/><circle cx="176" cy="36" r="5"/></g>
+  <g class="mk mspark"><path d="M30 40l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M170 34l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
+  <g class="mdots"><circle cx="150" cy="28" r="4"/><circle cx="164" cy="18" r="5"/><circle cx="178" cy="8" r="6"/></g>
+  <g class="mwaves"><path d="M18 84q-8 16 0 32"/><path d="M6 76q-14 24 0 48"/><path d="M182 84q8 16 0 32"/><path d="M194 76q14 24 0 48"/></g></svg>`,
+  cat:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="ctB${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset="1" stop-color="#ea8a3c"/></linearGradient></defs>
+  <ellipse cx="100" cy="182" rx="50" ry="6" fill="#000" opacity=".12"/>
+  <g class="mbody"><ellipse cx="100" cy="160" rx="46" ry="26" fill="url(#ctB${u})" stroke="#8a4b16" stroke-width="4.5"/><path class="mtail" d="M144 160q26-6 22-34" fill="none" stroke="#8a4b16" stroke-width="9" stroke-linecap="round"/><ellipse cx="100" cy="170" rx="22" ry="9" fill="#fff7ed"/></g>
+  <g class="mhead"><path d="M52 64l6-36 32 20z" fill="url(#ctB${u})" stroke="#8a4b16" stroke-width="4.5" stroke-linejoin="round"/><path d="M61 56l3-17 15 9z" fill="#fb9dbc"/><path d="M148 64l-6-36-32 20z" fill="url(#ctB${u})" stroke="#8a4b16" stroke-width="4.5" stroke-linejoin="round"/><path d="M139 56l-3-17-15 9z" fill="#fb9dbc"/><ellipse cx="100" cy="92" rx="52" ry="46" fill="url(#ctB${u})" stroke="#8a4b16" stroke-width="4.5"/><path d="M88 50v11M100 48v13M112 50v11" stroke="#8a4b16" stroke-width="4" stroke-linecap="round" opacity=".45"/><path d="M32 88h-17M34 100l-15 6M168 88h17M166 100l15 6" stroke="#8a4b16" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <g class="mn"><g class="meyes"><circle cx="80" cy="90" r="13" fill="#fff"/><circle cx="120" cy="90" r="13" fill="#fff"/><g class="mpup"><ellipse cx="80" cy="90" rx="6" ry="9" class="geye"/><ellipse cx="120" cy="90" rx="6" ry="9" class="geye"/><circle cx="82" cy="86" r="2.2" fill="#fff" opacity=".9"/><circle cx="122" cy="86" r="2.2" fill="#fff" opacity=".9"/></g></g><path d="M96 106h8l-4 5z" fill="#f472b6" stroke="#8a4b16" stroke-width="1.5" stroke-linejoin="round"/><path class="dline mmouth" d="M100 111q0 6-6 7M100 111q0 6 6 7"/><circle cx="64" cy="108" r="6" fill="#fb7185" opacity=".35"/><circle cx="136" cy="108" r="6" fill="#fb7185" opacity=".35"/></g>
+  <g class="ma"><g class="meyes"><circle cx="80" cy="92" r="10" fill="#fff"/><circle cx="120" cy="92" r="10" fill="#fff"/><g class="mpup"><ellipse cx="80" cy="93" rx="4.5" ry="7" class="geye"/><ellipse cx="120" cy="93" rx="4.5" ry="7" class="geye"/></g></g><path class="gline" d="M62 70l26 10M138 70l-26 10"/><path class="dline mmouth" d="M90 115h20"/></g>
+  <g class="mk"><g class="meyes"><path class="dline" d="M68 90q12-11 24 0M108 90q12-11 24 0"/></g><path class="dline mmouth" d="M88 111q12 12 24 0"/><circle cx="62" cy="107" r="7" fill="#fb7185" opacity=".5"/><circle cx="138" cy="107" r="7" fill="#fb7185" opacity=".5"/></g>
+  <ellipse class="mtalk geye" cx="100" cy="113" rx="8" ry="6"/></g>
+  <g class="ma msteam"><circle cx="30" cy="40" r="7"/><circle cx="20" cy="24" r="5"/><circle cx="170" cy="40" r="7"/><circle cx="180" cy="24" r="5"/></g>
+  <g class="mk mspark"><path d="M26 30l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M174 24l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
+  <g class="mdots"><circle cx="150" cy="26" r="4"/><circle cx="164" cy="16" r="5"/><circle cx="178" cy="6" r="6"/></g>
+  <g class="mwaves"><path d="M12 72q-8 16 0 32"/><path d="M0 64q-14 24 0 48"/><path d="M188 72q8 16 0 32"/><path d="M200 64q14 24 0 48"/></g></svg>`,
+  bunny:u=>`<svg viewBox="0 0 200 190" aria-hidden="true"><defs><linearGradient id="bnB${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f2ff"/><stop offset="1" stop-color="#d8ccf4"/></linearGradient></defs>
+  <ellipse cx="100" cy="182" rx="46" ry="6" fill="#000" opacity=".12"/>
+  <g class="mbody"><path d="M60 182c0-30 16-46 40-46s40 16 40 46z" fill="url(#bnB${u})" stroke="#6d5aa8" stroke-width="4.5"/><ellipse cx="88" cy="172" rx="7" ry="8" fill="#fff"/><ellipse cx="112" cy="172" rx="7" ry="8" fill="#fff"/></g>
+  <g class="mhead"><g class="mear-l"><ellipse cx="76" cy="40" rx="14" ry="33" fill="url(#bnB${u})" stroke="#6d5aa8" stroke-width="4.5"/><ellipse cx="76" cy="44" rx="6" ry="21" fill="#f9a8d4"/></g><g class="mear-r"><ellipse cx="124" cy="40" rx="14" ry="33" fill="url(#bnB${u})" stroke="#6d5aa8" stroke-width="4.5"/><ellipse cx="124" cy="44" rx="6" ry="21" fill="#f9a8d4"/></g><ellipse cx="100" cy="104" rx="50" ry="44" fill="url(#bnB${u})" stroke="#6d5aa8" stroke-width="4.5"/>
+  <g class="mn"><g class="meyes"><circle cx="80" cy="100" r="13" fill="#fff"/><circle cx="120" cy="100" r="13" fill="#fff"/><g class="mpup"><circle cx="80" cy="100" r="7" class="geye"/><circle cx="120" cy="100" r="7" class="geye"/><circle cx="83" cy="97" r="2.2" fill="#fff" opacity=".9"/><circle cx="123" cy="97" r="2.2" fill="#fff" opacity=".9"/></g></g><path d="M95 114h10l-5 6z" fill="#f472b6" stroke="#6d5aa8" stroke-width="1.5" stroke-linejoin="round"/><path class="dline mmouth" d="M100 120v5M100 125q-6 4-10 0M100 125q6 4 10 0"/><circle cx="64" cy="118" r="6" fill="#fb7185" opacity=".35"/><circle cx="136" cy="118" r="6" fill="#fb7185" opacity=".35"/></g>
+  <g class="ma"><g class="meyes"><circle cx="80" cy="102" r="10" fill="#fff"/><circle cx="120" cy="102" r="10" fill="#fff"/><g class="mpup"><circle cx="80" cy="103" r="5" class="geye"/><circle cx="120" cy="103" r="5" class="geye"/></g></g><path class="gline" d="M62 84l26 9M138 84l-26 9"/><path class="dline mmouth" d="M90 124h20"/></g>
+  <g class="mk"><g class="meyes"><path class="dline" d="M68 100q12-11 24 0M108 100q12-11 24 0"/></g><path class="dline mmouth" d="M88 120q12 12 24 0"/><circle cx="62" cy="116" r="7" fill="#fb7185" opacity=".5"/><circle cx="138" cy="116" r="7" fill="#fb7185" opacity=".5"/></g>
+  <ellipse class="mtalk geye" cx="100" cy="124" rx="8.5" ry="6"/></g>
+  <g class="ma msteam"><circle cx="28" cy="80" r="7"/><circle cx="18" cy="64" r="5"/><circle cx="172" cy="80" r="7"/><circle cx="182" cy="64" r="5"/></g>
+  <g class="mk mspark"><path d="M24 64l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M176 58l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"/></g>
+  <g class="mdots"><circle cx="150" cy="26" r="4"/><circle cx="164" cy="16" r="5"/><circle cx="178" cy="6" r="6"/></g>
+  <g class="mwaves"><path d="M12 88q-8 16 0 32"/><path d="M0 80q-14 24 0 48"/><path d="M188 88q8 16 0 32"/><path d="M200 80q14 24 0 48"/></g></svg>`};
+  const KNAME={drop:'Капля',cat:'Котик',bunny:'Зайчик'}, MNAME={angry:'Злой',normal:'Обычный',kind:'Добрый'},
+    KV={drop:'af_heart',cat:'am_adam',bunny:'af_bella'}, MSP={angry:1.05,normal:1,kind:.95},
+    // Высота голоса устройства: у Котика ниже, у Зайчика выше (для ONNX-фолбэка голос не меняется).
+    KDP={drop:1.06,cat:.9,bunny:1.16}, KPM={angry:.96,normal:1,kind:1.05};
+  // Миграция старых персонажей на новый набор.
+  try{const KMAP={flow:'drop',fox:'cat',owl:'bunny'}; if(KMAP[kind]){kind=KMAP[kind];Storage.set('ef_ai_kind',kind)}}catch(e){}
+  const PERS={angry:'Act as a strict, no-nonsense English teacher and IELTS-style examiner: formal, brief and demanding. Point out every mistake directly but fairly, praise rarely, stay in character. If the student is rude, insults you or swears, do not tolerate it: answer in one cold, sharp sentence, demand respect and refuse to continue until they apologize. Never insult the student and never swear back.',normal:'Be a clear, calm and neutral teacher.',kind:'Be warm, encouraging and patient.'};
+  const eng=()=>{try{return Storage.get('ef_voice_engine','device')||'device'}catch(e){return 'device'}};
+  const settingsBar=()=>'<button class="ai-cfg" id="aiCfg"></button><div class="ai-cfgp" id="aiCfgP"><div class="ai-cl">Персонаж</div><div class="ai-kds">'+Object.keys(KNAME).map(k=>'<button class="ai-kd" data-kd="'+k+'"><div class="ai-orb mini idle m-normal">'+MASCOTS[k]('k'+k)+'</div><span>'+KNAME[k]+'</span></button>').join('')+'</div><div class="ai-cl">Характер</div><div class="ai-row">'+Object.keys(MNAME).map(k=>'<button class="ai-md" data-md="'+k+'">'+MNAME[k]+'</button>').join('')+'</div><div class="ai-cl">Голос</div><div class="ai-row"><button class="ai-eng" data-eng="device">Голос телефона</button><button class="ai-eng" data-eng="natural">Естественный</button></div><div id="aiNatSt" class="ai-nat">Голос устройства работает сразу, без скачивания. Естественная нейро-модель — по желанию: скачивается один раз.</div></div><div class="ai-act"><button class="ai-actb" id="aiCall">Позвонить</button><button class="ai-actb" id="aiExam">Экзамен IELTS</button><button class="ai-actb" id="aiSum">Итог разговора</button></div>';
   const cfgLabel=()=>'Репетитор: '+KNAME[kind]+', '+MNAME[persona].toLowerCase()+', '+(eng()==='natural'?'естественный голос':'голос устройства');
-  function applyVoice(){ try{EFVoice.setNat({voice:KV[kind],speed:MSP[persona]})}catch(e){} }
-  function paintOrb(){ const o=$('aiOrb'); if(!o) return; o.className='ai-orb '+state+' m-'+persona+' k-'+kind; o.innerHTML=MASCOTS[kind]('main') }
+  function applyVoice(){ try{EFVoice.setNat({voice:KV[kind],speed:MSP[persona],pitch:(KDP[kind]||1)*(KPM[persona]||1)})}catch(e){} }
+  function paintOrb(){ const o=$('aiOrb'); if(!o) return; o.className='ai-orb '+state+' m-'+persona+' k-'+kind+(o.classList.contains('offend')?' offend':''); o.innerHTML=MASCOTS[kind]('main') }
+  // Реакция на оскорбление: персонаж краснеет, хмурится и трясётся несколько секунд.
+  function offend(){ const o=$('aiOrb'); if(!o) return; o.classList.add('offend'); setTimeout(()=>o.classList.remove('offend'),3800) }
+  // Глаза следят за курсором: слабые transform-сдвиги зрачков, без перерисовки макета.
+  let followBound=false;
+  function bindFollow(){
+    if(followBound) return; followBound=true;
+    let raf=0,px=0,py=0;
+    const apply=()=>{ raf=0; const o=$('aiOrb'); if(!o) return; const r=o.getBoundingClientRect(); if(!r.width) return;
+      const dx=Math.max(-1,Math.min(1,(px-(r.left+r.width/2))/(r.width/2)));
+      const dy=Math.max(-1,Math.min(1,(py-(r.top+r.height/2))/(r.height/2)));
+      o.style.setProperty('--ex',(dx*4).toFixed(1)+'px'); o.style.setProperty('--ey',(dy*3).toFixed(1)+'px'); };
+    document.addEventListener('pointermove',e=>{ if(!$('aiOrb')) return; px=e.clientX; py=e.clientY; if(!raf) raf=requestAnimationFrame(apply) },{passive:true});
+  }
   function paintCfg(){ const b=$('aiCfg'); if(b) b.textContent=cfgLabel()+'  ▾'; document.querySelectorAll('.ai-kd').forEach(x=>x.classList.toggle('on',x.dataset.kd===kind)); document.querySelectorAll('.ai-md').forEach(x=>x.classList.toggle('on',x.dataset.md===persona)); document.querySelectorAll('.ai-eng').forEach(x=>x.classList.toggle('on',x.dataset.eng===eng())) }
   async function setEngine(e){
     const st=$('aiNatSt'); const save=v=>{try{Storage.set('ef_voice_engine',v)}catch(x){}};
@@ -6881,7 +6903,7 @@ window.EFChat=(function(){
     p.querySelectorAll('.ai-opt').forEach(b=>b.onclick=()=>choose(b.dataset.p)); if($('aiKeyBtn')){$('aiKeyBtn').onclick=saveKey; $('aiKey').onkeydown=e=>{if(e.key==='Enter')saveKey()}}
   }
   function show(){
-    const v=$('view-tutor'); if(!v) return; document.body.classList.add('tu-on'); try{ if(eng()==='natural'&&!EFVoice.isNatural()) EFVoice.loadNatural().catch(()=>{}) }catch(e){}
+    const v=$('view-tutor'); if(!v) return; document.body.classList.add('tu-on'); bindFollow();
     if(!$('tuChatPane')){
       v.innerHTML='<h2 class="section-title">Репетитор</h2><p class="section-desc">Разговор с ИИ, переводы и короткие сценарии. Отвечай голосом или текстом.</p><div class="tu-seg"><button data-t="chat">Практика и ИИ</button><button data-t="scn">Сценарии</button></div><div id="tuChatPane"></div><div id="tuScn" style="display:none"></div>';
       v.querySelectorAll('.tu-seg button').forEach(b=>b.onclick=()=>pick(b.dataset.t));
@@ -6945,6 +6967,19 @@ body.tb-off .top-bar{display:none!important}
 @keyframes mSpark{0%,100%{transform:scale(.7) rotate(0);opacity:.5}50%{transform:scale(1.15) rotate(20deg);opacity:1}}
 @keyframes mWave{0%,100%{opacity:.15}50%{opacity:.8}}
 @keyframes mDot{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-4px)}}
+.ai-orb .mpup{transform:translate(var(--ex,0px),var(--ey,0px));transition:transform .35s ease-out;transform-box:fill-box}
+.ai-orb.speaking .mpup{animation:mGlance 1.7s ease-in-out infinite}
+.ai-orb .mtail{transform-box:fill-box;transform-origin:0 100%;animation:mTail 3.4s ease-in-out infinite}
+.ai-orb .mear-l,.ai-orb .mear-r{transform-box:fill-box;transform-origin:50% 100%}
+.ai-orb .mear-l{animation:mEar 3.8s ease-in-out infinite}.ai-orb .mear-r{animation:mEar 3.8s ease-in-out -1.9s infinite}
+.ai-orb.offend{color:#ef4444!important;--glow:#f87171!important}
+.ai-orb.offend .mn,.ai-orb.offend .mk{display:none}.ai-orb.offend .ma{display:block}
+.ai-orb.offend .msteam circle{animation:mSteam 1.3s ease-out infinite}.ai-orb.offend .msteam circle:nth-child(even){animation-delay:.65s}
+.ai-orb.offend .mbody{animation:mShake .5s ease-in-out 7}
+@keyframes mGlance{0%,100%{transform:translate(2px,0)}40%{transform:translate(-2px,1px)}75%{transform:translate(1px,-1px)}}
+@keyframes mTail{0%,100%{transform:rotate(0)}50%{transform:rotate(-12deg)}}
+@keyframes mEar{0%,100%{transform:rotate(0)}50%{transform:rotate(-4deg)}}
+@keyframes mShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px) rotate(-1.2deg)}75%{transform:translateX(3px) rotate(1.2deg)}}
 
 .ai-orb.mini{width:74px!important;height:70px!important;margin:0 auto!important}.ai-orb.mini svg{filter:none}
 .ai-cfg{display:block;width:100%;margin:2px 0 8px;padding:10px 14px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.85rem;font-weight:700;text-align:left;cursor:pointer}
