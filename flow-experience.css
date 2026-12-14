@@ -5,17 +5,15 @@
   border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit;
 }
 .nav-links.more { mask-image: none; -webkit-mask-image: none; }
-body .mobile-header { background: var(--surface) !important; }
-body .mobile-header { background: color-mix(in srgb, var(--surface) 95%, transparent) !important; }
-/* The side menu must stay readable: it never follows the glass-transparency slider,
-   and carries a soft accent gradient for depth. */
+/* Readability over photo backgrounds: soft accent gradient layered over the
+   glass slider's translucency (never fully opaque, so the slider keeps working). */
 body .sidebar {
   background:
     linear-gradient(180deg,
       color-mix(in srgb, var(--accent) 5%, transparent) 0%,
       transparent 26%,
       color-mix(in srgb, var(--accent) 4%, transparent) 100%),
-    var(--surface) !important;
+    color-mix(in srgb, var(--surface) calc(var(--glass) + 8%), transparent) !important;
 }
 [data-theme="dark"] body .sidebar {
   background:
@@ -23,8 +21,9 @@ body .sidebar {
       color-mix(in srgb, var(--accent) 9%, transparent) 0%,
       transparent 30%,
       color-mix(in srgb, var(--accent) 7%, transparent) 100%),
-    var(--surface) !important;
+    color-mix(in srgb, var(--surface) calc(var(--glass) + 8%), transparent) !important;
 }
+body .mobile-header { background: color-mix(in srgb, var(--surface) calc(var(--glass) + 8%), transparent) !important; }
 body #view-dashboard .flow-home {
   display: grid; grid-template-columns: 1fr auto; align-items: end;
   text-align: left; gap: 22px; padding: clamp(20px, 4vw, 36px); margin-top: 0;
