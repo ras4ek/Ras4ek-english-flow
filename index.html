@@ -750,6 +750,9 @@ img,svg,video{max-width:100%}
 }
 </style>
 <script src="flow-experience.js" defer></script>
+<script src="exam-content-listening.js" defer></script>
+<script src="exam-content-reading.js" defer></script>
+<script src="exam-center.js" defer></script>
 <style id="grammar-css">
 .gr-summary{margin:4px 0 14px;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:16px}
 .gr-sum-top{display:flex;justify-content:space-between;font-size:.95rem;margin-bottom:10px}
@@ -7070,6 +7073,7 @@ body.tb-off .top-bar{display:none!important}
 #aiMic{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 </style>
 <link rel="stylesheet" href="flow-experience.css">
+<link rel="stylesheet" href="exam-center.css">
 <style id="lg5">
 /* ===== Liquid Glass v5: лёгкое стекло + живой свет ===== */
 :root{--glass:var(--flow-panel,87%);--gh:rgba(255,255,255,.6);--gl:rgba(255,255,255,.1);--sheen:rgba(255,255,255,.32)}
@@ -7235,6 +7239,13 @@ body{padding-bottom:env(safe-area-inset-bottom,0px)}
     a.switchView=function(v){ var r=sv(v); if(v==='mistakes') render(); return r; };
     upd();
     try{ if(Storage.get('ef_last',null)==='mistakes') a.switchView('mistakes'); }catch(e){}
+  }
+  init();
+})();
+</script>
+</body>
+</html>
+st',null)==='mistakes') a.switchView('mistakes'); }catch(e){}
   }
   init();
 })();

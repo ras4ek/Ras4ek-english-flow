@@ -1,0 +1,138 @@
+/* ===== Экзамен-центр IELTS (exam-center.js) =====
+   Стили в духе сайта: жидкое стекло, токены темы, тёмно-фиолетовые состояния совы. */
+
+/* Обёртки */
+.ex-head, .ex-owlrow, .ex-center { display: flex; align-items: center; gap: 14px; }
+.ex-head { margin-bottom: 18px; }
+.ex-owlrow { margin-bottom: 14px; align-items: flex-start; }
+.ex-center { flex-direction: column; justify-content: center; text-align: center; padding: 40px 16px; }
+.ex-say { flex: 1; font-weight: 600; color: var(--text); }
+.ex-center .ex-say { max-width: 480px; }
+
+/* Сова-администратор: тёмно-фиолетовая, состояния через --glow */
+.ex-owl { width: 110px; height: 104px; flex-shrink: 0; transition: filter .5s ease, transform .5s ease; }
+.ex-owl svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 6px 8px rgba(0,0,0,.18)); }
+.ex-owl .ex-pupil { fill: #4b3a9e; filter: drop-shadow(0 0 5px #8b76f2); }
+.ex-owl.idle .ex-wing-l { animation: exWing 4.2s ease-in-out infinite; }
+.ex-owl.idle .ex-wing-r { animation: exWing 4.2s ease-in-out -2.1s infinite; }
+.ex-owl.idle svg { animation: exFloat 4.2s ease-in-out infinite; }
+.ex-owl.announce { --glow: #8b76f2; }
+.ex-owl.announce svg { filter: drop-shadow(0 0 12px #8b76f2); }
+.ex-owl.announce .ex-wing-l { animation: exFlap .6s ease-in-out infinite; }
+.ex-owl.announce .ex-wing-r { animation: exFlap .6s ease-in-out infinite; }
+.ex-owl.alert { --glow: #f59e0b; }
+.ex-owl.alert svg { filter: drop-shadow(0 0 12px #f59e0b); }
+.ex-owl.alert .ex-pupil { fill: #b45309; }
+.ex-owl.alert .ex-wing-l, .ex-owl.alert .ex-wing-r { animation: exShake .4s ease-in-out infinite; }
+.ex-owl.congrats svg { filter: drop-shadow(0 0 12px #4ade80); }
+.ex-owl.congrats .ex-wing-l, .ex-owl.congrats .ex-wing-r { animation: exFlap .5s ease-in-out infinite; }
+.ex-owl.congrats .ex-spark { animation: exSpark 1.2s ease-in-out infinite; }
+@keyframes exWing { 0%,100% { transform: rotate(0); } 50% { transform: rotate(3deg); } }
+@keyframes exFlap { 0%,100% { transform: rotate(0); } 50% { transform: rotate(7deg); } }
+@keyframes exFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes exShake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+@keyframes exSpark { 0%,100% { transform: scale(.8); opacity: .6; } 50% { transform: scale(1.15); opacity: 1; } }
+
+/* Выбор варианта */
+.ex-variant { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-weight: 700; color: var(--text-secondary); font-size: .9rem; }
+.ex-seg { padding: 8px 16px; border-radius: var(--radius-sm, 14px); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 700; cursor: pointer; transition: var(--transition, background-color .3s ease); }
+.ex-seg.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* Карточки секций */
+.ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-bottom: 22px; }
+.ex-card { text-align: left; padding: 18px 16px; border-radius: var(--radius, 20px); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; transition: var(--transition, transform .3s ease); display: flex; flex-direction: column; gap: 6px; }
+.ex-card:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: var(--shadow); }
+.ex-card:active { transform: scale(.98); }
+.ex-card b { font-size: 1.05rem; }
+.ex-card span { font-size: .82rem; color: var(--text-secondary); font-weight: 600; }
+.ex-card.big { grid-column: 1 / -1; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--surface)), var(--surface) 70%); }
+
+/* Верхняя панель и таймер */
+.ex-topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; position: sticky; top: 0; z-index: 5; padding: 8px 0; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.ex-badge { font-weight: 800; font-size: .82rem; letter-spacing: .4px; color: var(--accent); text-transform: uppercase; }
+.ex-timer { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 1.1rem; padding: 6px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); transition: background-color .4s ease, color .4s ease, border-color .4s ease; }
+.ex-timer.alert { background: var(--danger-light); border-color: var(--danger); color: var(--danger); animation: exPulse 1s ease-in-out infinite; }
+@keyframes exPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+
+/* Тексты и группы вопросов */
+.ex-ptitle { margin: 6px 0 4px; font-size: 1.2rem; letter-spacing: -.02em; }
+.ex-ptitle .ex-min { font-size: .8rem; color: var(--text-secondary); font-weight: 700; margin-left: 8px; }
+.ex-pintro { color: var(--text-secondary); font-size: .88rem; font-weight: 600; margin-bottom: 14px; }
+.ex-group { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 20px); padding: 16px; margin-bottom: 16px; }
+.ex-gt { font-weight: 800; margin-bottom: 10px; color: var(--accent); font-size: .92rem; }
+.ex-q { margin-bottom: 14px; }
+.ex-qt { font-weight: 700; margin-bottom: 6px; font-size: .95rem; }
+.ex-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ex-opt { padding: 8px 14px; border-radius: var(--radius-sm, 12px); border: 1px solid var(--border); background: var(--bg); color: var(--text); font-weight: 700; font-size: .85rem; cursor: pointer; transition: var(--transition, background-color .3s ease); }
+.ex-opt:hover { border-color: var(--accent); }
+.ex-opt.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ex-opt.wide { width: 100%; text-align: left; }
+.ex-in { width: 100%; max-width: 340px; padding: 9px 12px; border-radius: var(--radius-sm, 12px); border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; }
+.ex-gap .ex-qt { margin-bottom: 4px; }
+
+/* Reading: текст и вопросы колонками на desktop */
+.ex-reading { display: grid; grid-template-columns: 1fr; gap: 16px; }
+@media (min-width: 980px) { .ex-reading { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
+  .ex-pass { position: sticky; top: 64px; max-height: calc(100vh - 90px); overflow-y: auto; padding-right: 8px; }
+  .ex-qcol { max-height: none; } }
+.ex-pass p { margin-bottom: 10px; line-height: 1.65; font-size: .93rem; color: var(--text); }
+.ex-pass { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 20px); padding: 16px; }
+.ex-qcol { display: flex; flex-direction: column; }
+.ex-qcol .ex-group { margin-bottom: 12px; }
+
+/* Writing */
+.ex-ta { width: 100%; margin-top: 10px; padding: 12px; border-radius: var(--radius-sm, 14px); border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; line-height: 1.5; resize: vertical; min-height: 140px; }
+.ex-wc { margin-top: 4px; font-size: .78rem; font-weight: 700; color: var(--text-secondary); }
+.ex-note { margin-top: 12px; font-size: .84rem; color: var(--text-secondary); font-weight: 600; }
+
+/* Speaking: чат экзаменатора */
+.ex-chat { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; max-height: 46vh; overflow-y: auto; padding: 4px; }
+.ex-msg { max-width: 85%; padding: 10px 14px; border-radius: 18px; font-weight: 600; font-size: .92rem; line-height: 1.45; animation: exIn .3s ease both; }
+.ex-msg.ai { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 6px; }
+.ex-msg.me { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 6px; }
+.ex-msg.dots { color: var(--text-secondary); background: none; border: none; }
+@keyframes exIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.ex-chat + .ai-dock, .ai-miclv + .ai-dock { display: flex; gap: 8px; margin: 0 0 12px; }
+
+/* Кнопки-действия */
+.ex-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.ex-actions .btn-primary, .ex-actions .btn-ghost { min-height: 44px; }
+
+/* Результаты */
+.ex-overall { font-size: 3.2rem; font-weight: 900; letter-spacing: -.04em; color: var(--accent); line-height: 1; margin-top: 10px; }
+.ex-overall span { display: block; font-size: .8rem; font-weight: 700; color: var(--text-secondary); letter-spacing: .5px; }
+.ex-res-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 16px 0; }
+.ex-res-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 20px); padding: 14px; text-align: center; }
+.ex-res-band { font-size: 2rem; font-weight: 900; color: var(--accent); }
+.ex-res-raw { font-size: .78rem; font-weight: 700; color: var(--text-secondary); }
+.ex-wrong { background: var(--danger-light); border-radius: var(--radius-sm, 12px); padding: 10px 12px; margin-bottom: 10px; }
+.ex-ans { font-size: .88rem; margin-top: 4px; }
+.ex-why { margin-top: 6px; font-size: .84rem; color: var(--text-secondary); font-weight: 600; }
+.ex-crit { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-weight: 700; font-size: .9rem; }
+.ex-crit:last-child { border-bottom: none; }
+.ex-crit b { color: var(--accent); font-size: 1.05rem; }
+
+/* История */
+.ex-hist h3 { margin: 4px 0 10px; font-size: 1rem; }
+.ex-hrow { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm, 14px); margin-bottom: 8px; font-size: .88rem; }
+.ex-hrow span { flex: 1; color: var(--text-secondary); font-weight: 600; }
+.ex-band { color: var(--accent); font-size: 1.05rem; }
+.ex-empty { color: var(--text-secondary); font-weight: 600; font-size: .88rem; }
+
+/* Загрузка (три точки) */
+.ex-loading { display: flex; gap: 6px; margin-top: 14px; }
+.ex-loading::before, .ex-loading::after, .ex-loading { position: relative; }
+.ex-loading { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: exDot 1.2s infinite; }
+.ex-loading::before { content: ''; position: absolute; left: -14px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: exDot 1.2s .2s infinite; }
+.ex-loading::after { content: ''; position: absolute; left: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: exDot 1.2s .4s infinite; }
+@keyframes exDot { 0%,100% { opacity: .3; } 50% { opacity: 1; } }
+
+/* Индикатор микрофона переиспользует .ai-miclv из репетитора; подстраиваем ширину */
+.ex-chat ~ .ai-miclv { width: 100%; margin: 0 0 8px; }
+
+@media (max-width: 480px) {
+  .ex-owl { width: 84px; height: 80px; }
+  .ex-timer { font-size: .95rem; padding: 5px 10px; }
+  .ex-grid { grid-template-columns: 1fr; }
+  .ex-overall { font-size: 2.6rem; }
+}
