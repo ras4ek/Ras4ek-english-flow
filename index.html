@@ -6573,11 +6573,24 @@ window.EFChat=(function(){
   const getProv=()=>{
     const p=Storage.get('ef_ai_prov','');
     if(p==='local'||p==='puter'||p==='gemini') return p;
+    if(p==='custom') return customCfg()?'custom':'local';
     if(p==='proxy') return window.EF_AI_PROXY?'proxy':'local';
     return getKey()?'gemini':'local';
   };
   const setProv=p=>{try{Storage.set('ef_ai_prov',p)}catch(e){}};
-  const provName=()=>({local:'встроенная практика',puter:'Puter',gemini:'Gemini',proxy:'сервис сайта'}[getProv()]);
+  const provName=()=>({local:'встроенная практика',puter:'Puter',gemini:'Gemini',proxy:'сервис сайта',custom:'свой ключ'}[getProv()]);
+  const CKEY='ef_custom_key';
+  // Свой OpenAI-совместимый источник: браузер не может звать такие прокси напрямую (нет CORS),
+  // поэтому зовёт релей, а тот — прокси по Responses API со stream:true.
+  const customCfg=()=>{ try{ const r=Storage.get('ef_custom_relay',''), k=Storage.get(CKEY,''); return r&&k?{relay:r,model:Storage.get('ef_custom_model','gpt-6.1-sol')||'gpt-6.1-sol',key:k}:null }catch(e){ return null } };
+  async function callCustom(list,sys,signal){
+    const cfg=customCfg(); if(!cfg) throw {code:'local'};
+    let r; try{ r=await fetch(cfg.relay,{method:'POST',signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.key},body:JSON.stringify({model:cfg.model,system:sys,input:list.map(x=>({role:x.role==='assistant'?'assistant':'user',text:x.text}))})}); }catch(e){ throw {code:'net'} }
+    if(!r.ok){ let j={}; try{j=await r.json()}catch(e){} throw {code:r.status,msg:(j&&j.message)||''} }
+    const j=await r.json(); const t=typeof j.text==='string'?j.text.trim():'';
+    if(!t) throw {code:'empty'};
+    return t;
+  }
   const PUTER_MODELS=['gpt-5-nano','gpt-4o-mini']; let puterP=null;
   async function callGemini(list,sys,signal){
     const contents=list.map(x=>({role:x.role==='assistant'?'model':'user',parts:[{text:x.text}]})); let last=null;
@@ -6627,13 +6640,13 @@ window.EFChat=(function(){
     return j.text.trim();
   }
   async function ask(list,sys,opt){
-    const provider=opt?.only||getProv(), call={puter:callPuter,gemini:callGemini,proxy:callProxy}[provider];
+    const provider=opt?.only||getProv(), call={puter:callPuter,gemini:callGemini,proxy:callProxy,custom:callCustom}[provider];
     if(!call) throw {code:'local'};
     const controller=new AbortController();
     let timer, cancel;
     const deadline=new Promise((_,reject)=>{
       cancel=code=>{reject({code});controller.abort()};
-      timer=setTimeout(()=>cancel('timeout'),30000);
+      timer=setTimeout(()=>cancel('timeout'),45000);
     });
     if(opt?.chat) dismissRequest=()=>cancel('cancelled');
     try { return await Promise.race([call(list,sys,controller.signal),deadline]); }
@@ -6745,6 +6758,7 @@ window.EFChat=(function(){
   async function choose(p){
     if(p==='local'){cancelTurn();setProv('local');setup=false;renderChat();return}
     if(p==='gemini'){ $('aiKeyBox').style.display='flex'; $('aiKey').focus(); return }
+    if(p==='custom'){ const b=$('aiCustBox'); try{ if(!$('aiCustRelay').value)$('aiCustRelay').value=Storage.get('ef_custom_relay','')||'https://14kcqoubvy-8091.hosted.obvious.ai'; if(!$('aiCustModel').value)$('aiCustModel').value=Storage.get('ef_custom_model','gpt-6.1-sol')||'gpt-6.1-sol'; if(!$('aiCustKey').value)$('aiCustKey').value=Storage.get(CKEY,'') }catch(e){} b.style.display='flex'; $('aiCustKey').focus(); return }
     const st=$('aiKeySt'), buttons=Array.from(document.querySelectorAll('.ai-opt'));
     buttons.forEach(b=>b.disabled=true);
     st.textContent=p==='puter'?'Открываю вход в Puter…':'Проверяю подключение…';
@@ -6772,12 +6786,29 @@ window.EFChat=(function(){
     catch(e){ setKey(previous);st.textContent=friendly(e) }
     finally{button.disabled=false}
   }
+  async function saveCustom(){
+    const st=$('aiCustSt'), btn=$('aiCustBtn');
+    const relay=($('aiCustRelay').value||'').trim().replace(/\/+$/,'');
+    const mdl=($('aiCustModel').value||'').trim()||'gpt-6.1-sol';
+    const k=($('aiCustKey').value||'').trim();
+    if(!/^https?:\/\//.test(relay)){ st.textContent='Введи адрес релея — ссылку, которая начинается с http.'; return }
+    if(!k||(btn&&btn.disabled))return;
+    const pr=Storage.get('ef_custom_relay',''),pm=Storage.get('ef_custom_model',''),pk=Storage.get(CKEY,'');
+    try{Storage.set('ef_custom_relay',relay);Storage.set('ef_custom_model',mdl);Storage.set(CKEY,k)}catch(e){}
+    if(btn)btn.disabled=true; st.textContent='Проверяю подключение…';
+    try{ await ask(OKQ,'You are a test.',{only:'custom'});cancelTurn();setProv('custom');setup=false;msgs.push({r:'ai',t:'Готово: твой ключ работает. Теперь я отвечаю через него — спроси что-нибудь или напиши «давай поговорим».'});renderChat() }
+    catch(e){ try{Storage.set('ef_custom_relay',pr);Storage.set('ef_custom_model',pm);Storage.set(CKEY,pk)}catch(x){} st.textContent=friendly(e) }
+    finally{ if(btn)btn.disabled=false }
+  }
   function setupCard(){
     return '<div class="ai-card"><b>Источник ИИ</b><p style="margin:6px 0 12px">Встроенные упражнения доступны без аккаунта. Для свободного чата выбери один сервис.</p>'
       +'<button class="ai-opt" data-p="local"><b>Встроенная практика</b><span>Перевод из словаря, правила и сценарии без интернета.</span></button>'
       +'<button class="ai-opt" data-p="puter"><b>Puter</b><span>Потребуется войти в аккаунт. Доступ зависит от лимита сервиса.</span></button>'
       +(window.EF_AI_PROXY?'<button class="ai-opt" data-p="proxy"><b>Сервис сайта</b><span>Работает сразу, без ключа и входа — лимит сайта, не твой.</span></button>':'')
       +'<button class="ai-opt" data-p="gemini"><b>Свой ключ Gemini — бесплатно</b><span>Шаг 1: открой aistudio.google.com/apikey и создай ключ. Шаг 2: вставь его ниже. Ключ хранится только в этом браузере и уходит только в Google.</span></button>'
+      +'<button class="ai-opt" data-p="custom"><b>Свой ключ (OpenAI)</b><span>Для своего прокси-сервиса: укажи адрес релея, модель и ключ. Ключ хранится только в этом браузере.</span></button>'
+      +'<div class="ai-key" id="aiCustBox" style="display:none;flex-direction:column;align-items:stretch;gap:8px;margin-top:10px"><input id="aiCustRelay" type="url" placeholder="Адрес релея (https://…)" autocomplete="off"><input id="aiCustModel" placeholder="Модель (например gpt-6.1-sol)" autocomplete="off"><div style="display:flex;gap:8px"><input id="aiCustKey" type="password" placeholder="Ключ API" autocomplete="off" style="flex:1"><button class="btn-primary" id="aiCustBtn" style="padding:10px 16px">Подключить</button></div></div>'
+      +'<div id="aiCustSt" role="status" style="margin-top:8px;font-size:.85rem"></div>'
       +'<div class="ai-key" id="aiKeyBox" style="display:none;margin-top:10px"><input id="aiKey" type="password" placeholder="Ключ API" aria-label="Ключ API Gemini" autocomplete="off"><button class="btn-primary" id="aiKeyBtn" style="padding:10px 16px">Подключить</button><a class="ai-keylink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Получить бесплатный ключ → aistudio.google.com/apikey</a></div>'
       +'<div id="aiKeySt" role="status" style="margin-top:8px;font-size:.85rem"></div>'
       +'<p style="margin-top:10px;font-size:.8rem">В режиме ИИ сообщения отправляются выбранному сервису. Не вводи личные данные.</p></div>';
@@ -6966,7 +6997,7 @@ window.EFChat=(function(){
     $('aiVP').onclick=vpNext; $('aiExp').onclick=()=>{explain=explain==='ru'?'en':'ru'; $('aiExp').textContent='Объяснения: '+(explain==='ru'?'по-русски':'по-английски')};
     $('aiKeyTog').onclick=()=>{setup=!setup; renderChat()};
     $('aiNew').onclick=()=>{if(callOn)endCall();if(ex)endExam();stopSp();cancelTurn();msgs=[];practiceState={};renderChat()};
-    p.querySelectorAll('.ai-opt').forEach(b=>b.onclick=()=>choose(b.dataset.p)); if($('aiKeyBtn')){$('aiKeyBtn').onclick=saveKey; $('aiKey').onkeydown=e=>{if(e.key==='Enter')saveKey()}}
+    p.querySelectorAll('.ai-opt').forEach(b=>b.onclick=()=>choose(b.dataset.p)); if($('aiKeyBtn')){$('aiKeyBtn').onclick=saveKey; $('aiKey').onkeydown=e=>{if(e.key==='Enter')saveKey()}} if($('aiCustBtn')){$('aiCustBtn').onclick=saveCustom; $('aiCustKey').onkeydown=e=>{if(e.key==='Enter')saveCustom()}}
   }
   function show(){
     const v=$('view-tutor'); if(!v) return; document.body.classList.add('tu-on'); bindFollow();
