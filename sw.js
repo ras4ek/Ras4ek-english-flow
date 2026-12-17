@@ -1,5 +1,5 @@
-const CACHE = 'ef-v7';
-const ASSETS = ['./', 'index.html', 'flow-experience.css', 'flow-experience.js', 'manifest.json', 'icon-192.png', 'icon.png'];
+const CACHE = 'ef-v8';
+const ASSETS = ['./', 'index.html', 'flow-experience.css', 'flow-experience.js', 'exam-content-listening.js', 'exam-content-reading.js', 'exam-center.js', 'exam-center.css', 'manifest.json', 'icon-192.png', 'icon.png'];
 const allowed = new Set(ASSETS.map(path => new URL(path, self.registration.scope).href));
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));

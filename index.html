@@ -750,6 +750,9 @@ img,svg,video{max-width:100%}
 }
 </style>
 <script src="flow-experience.js" defer></script>
+<script src="exam-content-listening.js" defer></script>
+<script src="exam-content-reading.js" defer></script>
+<script src="exam-center.js" defer></script>
 <style id="grammar-css">
 .gr-summary{margin:4px 0 14px;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:16px}
 .gr-sum-top{display:flex;justify-content:space-between;font-size:.95rem;margin-bottom:10px}
@@ -6592,10 +6595,11 @@ window.EFChat=(function(){
     return t;
   }
   const PUTER_MODELS=['gpt-5-nano','gpt-4o-mini']; let puterP=null;
-  async function callGemini(list,sys,signal){
+  async function callGemini(list,sys,signal,opt){
     const contents=list.map(x=>({role:x.role==='assistant'?'model':'user',parts:[{text:x.text}]})); let last=null;
+    const mx=(opt&&opt.maxTokens)||800;
     for(const m of (model?[model,...MODELS.filter(m=>m!==model)]:MODELS)){
-      let r; try{ r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':getKey()},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.7,maxOutputTokens:800}})}); }catch(e){ throw {code:'net'} }
+      let r; try{ r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':getKey()},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.7,maxOutputTokens:mx}})}); }catch(e){ throw {code:'net'} }
       if(r.status===404){last={code:404};model=null;continue}
       // 503 — временная перегрузка конкретной модели: пробуем следующую, не забывая предпочтённую.
       if(r.status===503){last={code:503};continue}
@@ -6649,7 +6653,7 @@ window.EFChat=(function(){
       timer=setTimeout(()=>cancel('timeout'),45000);
     });
     if(opt?.chat) dismissRequest=()=>cancel('cancelled');
-    try { return await Promise.race([call(list,sys,controller.signal),deadline]); }
+    try { return await Promise.race([call(list,sys,controller.signal,opt),deadline]); }
     finally { clearTimeout(timer);if(opt?.chat)dismissRequest=null; }
   }
   function friendly(e){
@@ -7013,7 +7017,7 @@ window.EFChat=(function(){
     if(t==='chat'){ renderChat() } else { cancelTurn();if(callOn) endCall(); if(ex) endExam(); stopSp(); try{rec&&rec.stop()}catch(e){} EFTutor.menu() }
   }
   function stop(){ if(callOn) endCall(); if(ex) endExam(); if(busy)cancelTurn();stopSp(); try{rec&&rec.stop()}catch(e){} document.body.classList.remove('tu-on')}
-  return{show,stop,send,_local:local,_state:()=>({msgs,model,state})};
+  return{show,stop,send,_local:local,_ask:ask,_prov:getProv,_state:()=>({msgs,model,state})};
 })();
 </script>
 
@@ -7101,6 +7105,7 @@ body.tb-off .top-bar{display:none!important}
 #aiMic{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 </style>
 <link rel="stylesheet" href="flow-experience.css">
+<link rel="stylesheet" href="exam-center.css">
 <style id="lg5">
 /* ===== Liquid Glass v5: лёгкое стекло + живой свет ===== */
 :root{--glass:var(--flow-panel,87%);--gh:rgba(255,255,255,.6);--gl:rgba(255,255,255,.1);--sheen:rgba(255,255,255,.32)}
@@ -7266,6 +7271,13 @@ body{padding-bottom:env(safe-area-inset-bottom,0px)}
     a.switchView=function(v){ var r=sv(v); if(v==='mistakes') render(); return r; };
     upd();
     try{ if(Storage.get('ef_last',null)==='mistakes') a.switchView('mistakes'); }catch(e){}
+  }
+  init();
+})();
+</script>
+</body>
+</html>
+st',null)==='mistakes') a.switchView('mistakes'); }catch(e){}
   }
   init();
 })();
