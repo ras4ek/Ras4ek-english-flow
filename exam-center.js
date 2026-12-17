@@ -32,8 +32,22 @@ window.EFExam = (function () {
   const norm = s => String(s || '').toLowerCase().trim().replace(/[.!?,;:]+$/, '').replace(/\s+/g, ' ');
   const isGapOk = (user, answers) => answers.some(a => norm(a) === norm(user));
 
-  /* ---- ИИ: Gemini по ключу пользователя (тот же ключ, что и у репетитора) ---- */
+  /* ---- ИИ: общий механизм выбора источника из репетитора (main): Gemini по ef_ai_key
+     или «свой ключ» (OpenAI-совместимый через релей). Экзамен допускает оба. ---- */
   const getKey = () => { try { return String(Storage.get('ef_ai_key', '') || ''); } catch (e) { return ''; } };
+  function hasAI() {
+    if (window.EFChat && typeof window.EFChat._prov === 'function') { const p = window.EFChat._prov(); return p && p !== 'local'; }
+    return !!getKey();
+  }
+  // Через общий ask() репетитора; список сообщений — один пользовательский ход.
+  // Общий таймаут репетитора (45 c) применим и здесь — достаточно для оценки.
+  async function askShared(sys, userText, opt) {
+    const o = opt || {};
+    if (window.EFChat && typeof window.EFChat._ask === 'function' && window.EFChat._prov() !== 'local') {
+      return await window.EFChat._ask([{ role: 'user', text: userText }], sys, { only: window.EFChat._prov(), maxTokens: o.maxTokens, timeoutMs: o.timeoutMs });
+    }
+    return await callGemini(sys, userText, opt); // запасной путь: старый прямой Gemini-вызов
+  }
   // Цепочка моделей: перегрузки (503) и недоступность отдельных моделей у ключей разные,
   // поэтому список шире и проход делается дважды с паузой.
   const GEM_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
@@ -75,7 +89,7 @@ window.EFExam = (function () {
   }
   function friendly(e) {
     const c = e && e.code;
-    if (c === 'nokey') return 'Нужен ИИ-ключ. Нажми «Подключить ИИ» и введи бесплатный ключ Gemini.';
+    if (c === 'nokey') return 'Нужен ИИ-источник. Подключи в репетиторе бесплатный ключ Gemini или свой OpenAI-ключ.';
     if (c === 'net') return 'Нет связи с сервисом ИИ. Проверь интернет и попробуй ещё раз.';
     if (c === 429) return 'Дневной лимит Gemini исчерпан. Попробуй позже.';
     if (c === 400 || c === 403) return 'Ключ не подходит. Проверь его в настройках репетитора.';
@@ -473,7 +487,7 @@ window.EFExam = (function () {
   const W_CRIT = 'You are an IELTS Writing examiner (Academic). Evaluate the essay against the official criteria. Reply ONLY with JSON, no other text: {"ta": band 1-9 (Task Achievement for task 1 / Task Response for task 2), "cc": band 1-9 (Coherence and Cohesion), "lr": band 1-9 (Lexical Resource), "gra": band 1-9 (Grammatical Range and Accuracy), "band": overall band 1-9 (average, rounded to nearest .5), "advice": [3 short advice strings in Russian with English examples]}. Bands may use .5 steps. Be realistic, not generous.';
   async function evalTask(kind, prompt, text) {
     const user = 'Task (' + kind + '):\n' + prompt + '\n\nCandidate answer:\n' + text;
-    const j = parseJSON(await callGemini(W_CRIT, user, { maxTokens: 900, temperature: 0.4 }));
+    const j = parseJSON(await askShared(W_CRIT, user, { maxTokens: 900, temperature: 0.4 }));
     return {
       criteria: [
         { name: 'Task ' + (kind === 'Task 1' ? 'Achievement' : 'Response'), score: j.ta },
@@ -492,8 +506,8 @@ window.EFExam = (function () {
     const w = EXAM_WRITING[run.variant];
     const v = $('view-exam');
     if (!t1 && !t2) { const n = $('exWnote'); if (n) n.textContent = 'Нужен хотя бы один ответ, чтобы сдать Writing.'; return; }
-    if (!getKey()) {
-      v.innerHTML = '<div class="ex-center">' + owl('idle') + '<div class="ex-say">Проверка Writing требует ИИ. Подключи бесплатный ключ Gemini через репетитора — кнопка «Подключить ИИ» внизу чата.</div>'
+    if (!hasAI()) {
+      v.innerHTML = '<div class="ex-center">' + owl('idle') + '<div class="ex-say">Проверка Writing требует ИИ. Подключи его в репетиторе — бесплатный ключ Gemini или свой OpenAI-ключ (кнопка настроек источника ИИ в чате).</div>'
         + '<button class="btn-primary" id="exWtutor">Открыть репетитора</button><button class="btn-ghost" id="exWskip" style="margin-top:10px">Завершить без ИИ-оценки</button></div>';
       $('exWtutor').onclick = () => { app.switchView('tutor'); };
       $('exWskip').onclick = () => sectionDone({ kind: 'writing', name: 'Writing', band: null, tasks: [] });
@@ -528,11 +542,11 @@ window.EFExam = (function () {
 
   function renderSpeaking() {
     const v = $('view-exam'); if (!v) return;
-    const hasKey = !!getKey();
+    const hasKey = hasAI();
     v.innerHTML = '<div class="ex-topbar"><span class="ex-badge">Speaking</span><span class="ex-timer" id="exTimer"></span></div>'
       + '<div class="ex-owlrow">' + owl('idle') + '<div class="ex-say" id="exSay">' + (hasKey
         ? 'Экзаменатор говорит с тобой по-английски: Part 1 — знакомство, Part 2 — long turn по карточке, Part 3 — дискуссия. Отвечай голосом (микрофон) или текстом.'
-        : 'Для живого экзаменатора нужен ИИ-ключ Gemini. Подключи его через репетитора (кнопка «Подключить ИИ») и вернись — либо заверши Speaking без оценки.')
+        : 'Для живого экзаменатора нужен ИИ-источник. Подключи его в репетиторе (настройки источника ИИ в чате: ключ Gemini или свой ключ) и вернись — либо заверши Speaking без оценки.')
       + '</div></div>'
       + '<div class="ex-actions">' + (hasKey ? '<button class="btn-primary" id="exSstart">Начать Speaking</button>' : '<button class="btn-primary" id="exStutor">Подключить ИИ в репетиторе</button><button class="btn-ghost" id="exSskip" style="margin-top:10px">Завершить без Speaking</button>') + '</div>'
       + '<div id="exSarea"></div>';
@@ -595,7 +609,7 @@ window.EFExam = (function () {
     let q;
     try {
       const convo = speak.log.map(x => (x.role === 'ex' ? 'Examiner: ' : 'Candidate: ') + x.text).join('\n');
-      q = await callGemini(EX_SYS, (convo ? 'Conversation so far:\n' + convo + '\n\n' : '') + userMsg, { maxTokens: 200, temperature: 0.8 });
+      q = await askShared(EX_SYS, (convo ? 'Conversation so far:\n' + convo + '\n\n' : '') + userMsg, { maxTokens: 200, temperature: 0.8 });
     } catch (e) {
       loading.remove();
       chatLine('ai', friendly(e));
@@ -708,14 +722,14 @@ window.EFExam = (function () {
     if (!speak) return;
     const sp = speak; stopSpeak(true); speak = null;
     const transcript = sp.log.map(x => (x.role === 'ex' ? 'Examiner: ' : 'Candidate: ') + x.text).join('\n');
-    if (!getKey()) {
+    if (!hasAI()) {
       sectionDone({ kind: 'speaking', name: 'Speaking', band: null, feedback: null });
       return;
     }
     const v = $('view-exam');
     v.innerHTML = '<div class="ex-center">' + owl('announce') + '<div class="ex-say">Экзаменатор готовит разбор ответов…</div><div class="ex-loading"></div></div>';
     try {
-      const j = parseJSON(await callGemini(SP_CRIT, 'Transcript:\n' + transcript, { maxTokens: 900, temperature: 0.4 }));
+      const j = parseJSON(await askShared(SP_CRIT, 'Transcript:\n' + transcript, { maxTokens: 900, temperature: 0.4 }));
       sectionDone({
         kind: 'speaking', name: 'Speaking', band: j.band,
         criteria: [
