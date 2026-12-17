@@ -4608,7 +4608,7 @@ class App {
     due.slice(0, 40).forEach(w => {
       const state = SRS.getState(w.id);
       const item = document.createElement('div'); item.className = 'review-item';
-      item.innerHTML = `<div><div class="review-word">${w.word}</div><div class="review-meta">${w.translation} • Повторов: ${state.reviewCount}</div></div><div class="review-actions"><button class="btn-icon" title="Озвучить"></button><button class="btn-srs btn-good" data-id="${w.id}" style="padding:8px 14px;font-size:0.85rem">${tt('reviewKnow')}</button></div>`;
+      item.innerHTML = `<div><div class="review-word">${w.word}</div><div class="review-meta">${w.translation} • Повторов: ${state.reviewCount}</div></div><div class="review-actions"><button class="btn-icon" title="Озвучить" aria-label="Озвучить"><svg class="nav-svg"><use href="#i-speaker"/></svg></button><button class="btn-srs btn-good" data-id="${w.id}" style="padding:8px 14px;font-size:0.85rem">${tt('reviewKnow')}</button></div>`;
       item.querySelector('.btn-icon').addEventListener('click', () => this.speak(w.word));
       item.querySelector('.btn-good').addEventListener('click', () => { SRS.review(w.id, 2); this.renderReview(); this.updateProgress(); this.renderReviewBadge(); this.toast('OK!', 'success'); });
       list.appendChild(item);
@@ -4712,7 +4712,7 @@ class App {
       const statusClass = lvl === 0 ? 'status-new' : lvl === 1 ? 'status-learning' : 'status-learned';
       const statusText = lvl === 0 ? 'Новое' : lvl === 1 ? 'Изучается' : 'Изучено';
       const item = document.createElement('div'); item.className = 'word-item';
-      item.innerHTML = `<div class="word-item-left"><div class="word-item-en">${E(w.word)} <span style="color:var(--text-secondary);font-weight:400">${E(w.transcription || '')}</span></div><div class="word-item-trans">${E(w.translation)}</div></div><div class="word-item-right"><span class="word-item-cat">${w.category}</span><span class="word-item-status ${statusClass}">${statusText}</span><button class="btn-icon" style="width:36px;height:36px;font-size:1rem"></button></div>`;
+      item.innerHTML = `<div class="word-item-left"><div class="word-item-en">${E(w.word)} <span style="color:var(--text-secondary);font-weight:400">${E(w.transcription || '')}</span></div><div class="word-item-trans">${E(w.translation)}</div></div><div class="word-item-right"><span class="word-item-cat">${w.category}</span><span class="word-item-status ${statusClass}">${statusText}</span><button class="btn-icon" style="width:36px;height:36px;font-size:1rem" title="Озвучить" aria-label="Озвучить"><svg class="nav-svg"><use href="#i-speaker"/></svg></button></div>`;
       item.querySelector('.btn-icon').addEventListener('click', () => this.speak(w.word));
       list.appendChild(item);
     });
@@ -7271,13 +7271,6 @@ body{padding-bottom:env(safe-area-inset-bottom,0px)}
     a.switchView=function(v){ var r=sv(v); if(v==='mistakes') render(); return r; };
     upd();
     try{ if(Storage.get('ef_last',null)==='mistakes') a.switchView('mistakes'); }catch(e){}
-  }
-  init();
-})();
-</script>
-</body>
-</html>
-st',null)==='mistakes') a.switchView('mistakes'); }catch(e){}
   }
   init();
 })();
