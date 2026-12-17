@@ -480,6 +480,12 @@ window.EFExam = (function () {
       + '<div class="ex-note" id="exWnote">Проверку выполняет ИИ по официальным критериям: Task Achievement / Response, Coherence and Cohesion, Lexical Resource, Grammatical Range and Accuracy.</div>';
     const wc = (id, out) => { $(id).oninput = () => { const n = ($(id).value.trim().match(/\S+/g) || []).length; $(out).textContent = n + ' слов'; }; };
     wc('exT1', 'exW1'); wc('exT2', 'exW2');
+    // Восстановление черновиков после ошибки ИИ-проверки: текст не должен пропадать.
+    const draft = run._drafts;
+    if (draft && (draft.t1 || draft.t2)) {
+      if (draft.t1) { $('exT1').value = draft.t1; $('exW1').textContent = (draft.t1.match(/\S+/g) || []).length + ' слов'; }
+      if (draft.t2) { $('exT2').value = draft.t2; $('exW2').textContent = (draft.t2.match(/\S+/g) || []).length + ' слов'; }
+    }
     startTimer(LIMIT.writing, () => finishWriting());
     $('exWdone').onclick = () => finishWriting();
   }
@@ -503,6 +509,7 @@ window.EFExam = (function () {
     stopTimer();
     const t1 = $('exT1') ? $('exT1').value.trim() : '';
     const t2 = $('exT2') ? $('exT2').value.trim() : '';
+    if (run) run._drafts = { t1, t2 }; // черновик переживёт «Вернуться к тексту» после ошибки ИИ
     const w = EXAM_WRITING[run.variant];
     const v = $('view-exam');
     if (!t1 && !t2) { const n = $('exWnote'); if (n) n.textContent = 'Нужен хотя бы один ответ, чтобы сдать Writing.'; return; }
