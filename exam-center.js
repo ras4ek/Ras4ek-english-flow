@@ -515,13 +515,13 @@ window.EFExam = (function () {
       + '<div class="ex-card"><div class="ex-qt">' + esc(w.t2) + '</div><textarea class="ex-ta" id="exT2" rows="12" placeholder="Write your answer…"></textarea><div class="ex-wc" id="exW2">0 слов</div></div>'
       + '<div class="ex-actions"><button class="btn-primary" id="exWdone">Сдать на проверку</button></div>'
       + '<div class="ex-note" id="exWnote">Проверку выполняет ИИ по официальным критериям: Task Achievement / Response, Coherence and Cohesion, Lexical Resource, Grammatical Range and Accuracy.</div>';
-    const wc = (id, out, min) => { $(id).oninput = () => { const n = ($(id).value.trim().match(/\S+/g) || []).length; const o = $(out); o.textContent = n + ' слов · ' + (n >= min ? 'минимум выполнен' : 'до минимума ' + min + ' не хватает ' + (min - n)); o.style.color = n >= min ? 'var(--success,#16a34a)' : 'var(--danger,#dc2626)'; }; };
-    wc('exT1', 'exW1', 150); wc('exT2', 'exW2', 250);
+    const wc = (id, out) => { $(id).oninput = () => { const n = ($(id).value.trim().match(/\S+/g) || []).length; $(out).textContent = n + ' слов'; }; };
+    wc('exT1', 'exW1'); wc('exT2', 'exW2');
     // Восстановление черновиков после ошибки ИИ-проверки: текст не должен пропадать.
     const draft = run._drafts;
     if (draft && (draft.t1 || draft.t2)) {
-      if (draft.t1) { $('exT1').value = draft.t1; $('exT1').dispatchEvent(new Event('input')); }
-      if (draft.t2) { $('exT2').value = draft.t2; $('exT2').dispatchEvent(new Event('input')); }
+      if (draft.t1) { $('exT1').value = draft.t1; $('exW1').textContent = (draft.t1.match(/\S+/g) || []).length + ' слов'; }
+      if (draft.t2) { $('exT2').value = draft.t2; $('exW2').textContent = (draft.t2.match(/\S+/g) || []).length + ' слов'; }
     }
     startTimer(LIMIT.writing, () => finishWriting(true));
     $('exWdone').onclick = () => finishWriting(false);
