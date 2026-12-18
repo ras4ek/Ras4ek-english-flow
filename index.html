@@ -2781,6 +2781,33 @@ VOCAB_DATA.forEach(cat => {
   });
 });
 
+VOCAB_DATA.push({ category: "C1–C2 Академический словарь", level: "advanced", words: [
+{word:"comprehensive",trans:"[ˌkɒmprɪˈhensɪv]",phon:"комприхе́нсив",ru:"всеобъемлющий, комплексный",ex:"We need a comprehensive plan."},
+{word:"inevitable",trans:"[ɪnˈevɪtəbl]",phon:"ине́витэбл",ru:"неизбежный",ex:"Change is inevitable."},
+{word:"significant",trans:"[sɪɡˈnɪfɪkənt]",phon:"сигни́фикэнт",ru:"значительный, существенный",ex:"There was a significant increase in prices."},
+{word:"consequently",trans:"[ˈkɒnsɪkwəntli]",phon:"ко́нсиквэнтли",ru:"следовательно, в результате",ex:"He missed the train and consequently was late."},
+{word:"nevertheless",trans:"[ˌnevəðəˈles]",phon:"нэвэзэле́с",ru:"тем не менее",ex:"It was hard; nevertheless, we finished."},
+{word:"ambiguity",trans:"[ˌæmbɪˈɡjuːəti]",phon:"эмбигью́ити",ru:"двусмысленность, неопределённость",ex:"Avoid ambiguity in contracts."},
+{word:"coherent",trans:"[kəʊˈhɪərənt]",phon:"коухи́рэнт",ru:"связный, последовательный",ex:"Write a coherent argument."},
+{word:"deteriorate",trans:"[dɪˈtɪəriəreɪt]",phon:"дити́риэрэйт",ru:"ухудшаться",ex:"His health began to deteriorate."},
+{word:"implement",trans:"[ˈɪmplɪment]",phon:"и́мплимэнт",ru:"внедрять, осуществлять",ex:"The company will implement the new system."},
+{word:"undermine",trans:"[ˌʌndəˈmaɪn]",phon:"андэма́йн",ru:"подрывать, ослаблять",ex:"Rumours undermine trust."},
+{word:"plausible",trans:"[ˈplɔːzəbl]",phon:"пло́зибл",ru:"правдоподобный",ex:"That is a plausible explanation."},
+{word:"scrutinise",trans:"[ˈskruːtənaɪz]",phon:"скру́тинайз",ru:"тщательно проверять, изучать",ex:"The report will be scrutinised."},
+{word:"threshold",trans:"[ˈθreʃhəʊld]",phon:"сре́шоулд",ru:"порог, граница",ex:"Income below the threshold is not taxed."},
+{word:"unprecedented",trans:"[ʌnˈpresɪdentɪd]",phon:"анпре́сидэнтид",ru:"беспрецедентный",ex:"An unprecedented number of people applied."},
+{word:"viable",trans:"[ˈvaɪəbl]",phon:"ва́йэбл",ru:"жизнеспособный, осуществимый",ex:"Is this a viable option?"},
+{word:"withstand",trans:"[wɪðˈstænd]",phon:"уизстэ́нд",ru:"выдерживать, противостоять",ex:"The bridge can withstand storms."},
+{word:"yield",trans:"[jiːld]",phon:"йилд",ru:"приносить результат; уступать",ex:"The farm yields good crops."},
+{word:"advocate",trans:"[ˈædvəkeɪt]",phon:"э́двэкит",ru:"сторонник; отстаивать",ex:"She advocates for free education."},
+{word:"compile",trans:"[kəmˈpaɪl]",phon:"кэмпа́йл",ru:"составлять, собирать",ex:"We compiled a list of sources."},
+{word:"diminish",trans:"[dɪˈmɪnɪʃ]",phon:"дими́ниш",ru:"уменьшать(ся)",ex:"His influence diminished over time."},
+{word:"fluctuate",trans:"[ˈflʌktʃueɪt]",phon:"фла́кчуэйт",ru:"колебаться, меняться",ex:"Prices fluctuate every week."},
+{word:"inherent",trans:"[ɪnˈhɪərənt]",phon:"инхи́рэнт",ru:"присущий, неотъемлемый",ex:"Risk is inherent in the process."},
+{word:"notion",trans:"[ˈnəʊʃn]",phon:"но́ушн",ru:"понятие, представление",ex:"I reject the notion that money brings happiness."},
+{word:"rigorous",trans:"[ˈrɪɡərəs]",phon:"ри́гэрэс",ru:"строгий, тщательный",ex:"The study used rigorous methods."}
+]});
+
 const PHRASES = [
   { en: "In particular", ru: "В частности, особенно", example: "I like fruits, apples in particular." },
   { en: "Has absolutely no limits", ru: "Не имеет абсолютно никаких ограничений", example: "His imagination has absolutely no limits." },
@@ -3512,8 +3539,9 @@ class App {
   init() {
     this.loadTheme(); this.applyHeroGradient(); applyLang(); this.bindEvents(); this.applyFilters(); this.updateProgress();
     this.renderReviewBadge(); this.updateGoal(); this.updateHearts(); this.updateXP();
-    this.renderWordOfDay(); this.renderStudyPath(); this.renderDashGreet(); this.renderQuickAccess(); this.renderPhrases();
-    this.renderFormulas(); this.renderReading(); this.renderGrammar(); this.renderAchievements();
+    this.renderWordOfDay(); this.renderStudyPath(); this.renderDashGreet(); this.renderQuickAccess();
+    // Остальные экраны рендерятся лениво в switchView при первом открытии:
+    // раньше все они строились при загрузке и тормозили первый показ на телефоне.
     this.checkFirstTime();
     window.__app = this;
   }
@@ -3534,7 +3562,7 @@ class App {
     const steps = ['Добро пожаловать!', '1200+ слов', '12 грамматических тем', 'Тест на уровень', 'Начни прямо сейчас!'];
     const texts = [
       'EnglishFlow Pro — твой путь от полного нуля до свободного английского.',
-      'Более 370 слов с транскрипцией, произношением и примерами.',
+      'Более 1200 слов с транскрипцией, произношением и примерами, включая академический словарь C1–C2.',
       'Present Simple, Continuous, Perfect, Past, Future, Passive, Conditionals и многое другое.',
       'Пройди тест из 21 вопроса — точно определим твой уровень.',
       'Выбери свой путь или начни с Главной. Удачи! '
@@ -6271,6 +6299,10 @@ window.EFRes=(function(){
   const C=['Все','★ Мои'].concat(Object.keys(CAT));
   const R=(n,u,c,l,k,w,h,t)=>({n,u,c,l,k,w,h,t});
   const L=[
+    R('IELTS Official Practice','https://ielts.org/take-a-test/preparation/free-ielts-english-practice-tests','IELTS и TOEFL','B1–C2','free','Официальные бесплатные пробные тесты IELTS от организаторов экзамена: все четыре секции в реальном формате.','Проходи одну секцию в неделю в экзаменационном режиме и сравнивай с разбором в нашем Экзамен-центре.'),
+    R('DeepL','https://www.deepl.com/translator','Словари','A2–C2','free','Точный переводчик с примерами и синонимами; бесплатная версия с лимитом символов.','Переводи свои предложения и сравнивай варианты формулировок.'),
+    R('BBC Sounds','https://www.bbc.co.uk/sounds','Подкасты и аудио','B1–C2','free','Радио и подкасты BBC: живая британская речь на любые темы.','Слушай 10 минут в день и выписывай три услышанных выражения.'),
+    R('Project Gutenberg Audiobooks','https://www.gutenberg.org/browse/categories/2','Чтение','B2–C2','free','Аудиокниги классики на английском в открытом доступе вместе с текстами книг.','Читай главу глазами и одновременно слушай её.'),
     R('Cambridge Dictionary','https://dictionary.cambridge.org/','Словари','A1–C2','free','Словарь для учащихся: понятные определения, примеры и озвучка британского и американского вариантов.','Смотри уровень слова и 2–3 примера, добавляй слово в свои карточки.'),
     R('Oxford Learner’s Dictionaries','https://www.oxfordlearnersdictionaries.com/','Словари','A1–C2','free','Простые определения, устойчивые сочетания и списки Oxford 3000 / 5000 по уровням.','Бери слова из списка своего уровня и проверяй звучание озвучкой.'),
     R('Merriam-Webster','https://www.merriam-webster.com/','Словари','B1–C2','free','Классический американский словарь: определения, синонимы и примеры употребления.','Сохрани одно словосочетание из примеров к новому слову.'),
@@ -6425,6 +6457,16 @@ window.EFTutor=(function(){
     T("Here is your key. Do you need anything else?",["where","what time","breakfast","wi-?fi","thank","no"],"What time is breakfast?","What time is …?"),
     T("Breakfast is from seven to ten.",["thank","great|perfect|good","ok"],"Great, thank you very much.","Great, thank you"),
     T("Enjoy your stay!",["thank","you too","bye"],"Thank you!","Thank you!")]},
+   {id:'job',t:'Собеседование на работу',lv:'B1',ic:'💼',turns:[
+    T("Tell me about yourself.",["i am","i'm","i have","i worked","i studied","experience"],"I am a designer with three years of experience.","I'm a … with … experience"),
+    T("Why do you want this job?",["because","i want","interested","i like","your company"],"Because I want to grow and your company is a great place for it.","Because I want …"),
+    T("What is your biggest strength?",["i am","i'm","good at","my strength","i can"],"I am good at working in a team and meeting deadlines.","I am good at …"),
+    T("Do you have any questions for us?",["yes","what","when","how","salary|schedule|team"],"Yes — what does a typical working day look like?","What does … look like?")]},
+   {id:'doctor',t:'У врача',lv:'A2',ic:'🩺',turns:[
+    T("What seems to be the problem?",["i have","i feel","hurts|pain|headache|fever|cough"],"I have a headache and a fever.","I have a … / I feel …"),
+    T("How long have you felt like this?",["since","for","two days|yesterday|week"],"Since yesterday, about two days.","For … / Since …"),
+    T("Does it hurt here?",["yes","no","a little","it hurts"],"Yes, it hurts a little.","Yes, it hurts / No, not really"),
+    T("Take this medicine twice a day. Anything else?",["thank","no","when","should i"],"Thank you. When should I come back?","When should I …?")]},
    {id:'ielts',t:'IELTS Speaking Part 1',lv:'B1–B2',ic:'🎓',turns:[
     T("Let's talk about your hometown. Where is your hometown?",["my hometown","i'?m from","i come from","it'?s in","it is in"],"My hometown is a small city in the south of Russia.","My hometown is …"),
     T("What do you like most about it?",["i like","i love","what i like","the best","i enjoy","because"],"What I like most is the friendly atmosphere.","What I like most is …"),
