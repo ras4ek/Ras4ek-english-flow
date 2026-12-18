@@ -1,0 +1,11 @@
+{
+  "name": "ras4ek-english-flow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EnglishFlow Pro — free English learning PWA (A0–C1) with an IELTS exam centre and AI tutor.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check ai-proxy-worker.js && node --check custom-relay.js && node --check exam-center.js && node --check exam-content-listening.js && node --check exam-content-reading.js && node --check flow-experience.js && node --check sw.js"
+  },
+  "engines": { "node": ">=20" }
+}

@@ -1286,10 +1286,19 @@ img,svg,video{max-width:100%}
 
 <script>
 function LD(d){d=d||new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
-// Любая JS-ошибка показывается тостом — чтобы был виден сбой на устройстве
-window.addEventListener('error', (e) => {
-  try { if (window.__app) window.__app.toast('Ошибка: ' + (e.message || 'unknown'), 'error'); } catch (_) {}
-});
+// Сбои показываем дружелюбным тостом, детали — только в консоль: сырой текст
+// исключения пугает пользователя и может содержать служебные данные.
+function __efReportError(kind, err) {
+  try { console.error('[EnglishFlow]', kind, err); } catch (_) {}
+  try { if (window.__app) window.__app.toast('Что-то пошло не так. Попробуй ещё раз.', 'error'); } catch (_) {}
+}
+window.addEventListener('error', (e) => { __efReportError('error', e.error || e.message || 'unknown'); });
+window.addEventListener('unhandledrejection', (e) => { __efReportError('unhandledrejection', e.reason); });
+// Реестр подписчиков на смену экрана: модули (экзамен, репетитор, «Мои ошибки»…)
+// подписываются через App.onViewChange / EFOnViewChange вместо оборачивания
+// App.switchView monkey-patch'ем — порядок загрузки перестаёт влиять на поведение.
+window.EFViewHooks = [];
+window.EFOnViewChange = function (fn) { if (typeof fn === 'function') window.EFViewHooks.push(fn); };
 // ==================== AUDIO ENGINE ====================
 function initAudio() {}
 // Заглушки: звуки отключены (v4.2.1), функции сохранены, чтобы не было ReferenceError
@@ -3270,8 +3279,24 @@ const Mistakes = {
 };
 
 class Storage {
+  // Ключи, которые НЕ кладём в экспорт из соображений безопасности: API-ключи и фото фона.
+  static SECRET_KEYS = ['ef_ai_key', 'ef_custom_key', 'ef_photo'];
+  static _quotaWarned = false;
   static get(key, fallback = null) { try { const r = localStorage.getItem(key); return r ? JSON.parse(r) : fallback; } catch { return fallback; } }
-  static set(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+  static set(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+    catch (e) {
+      // Раньше переполнение localStorage глоталось молча и прогресс терялся.
+      try { console.warn('[EnglishFlow] localStorage write failed:', key, e); } catch (_) {}
+      if (!Storage._quotaWarned) {
+        Storage._quotaWarned = true;
+        try { if (window.__app) window.__app.toast('Память браузера переполнена — прогресс может не сохраняться. Удали фон-фото или старые данные.', 'error'); } catch (_) {}
+      }
+      return false;
+    }
+  }
+  static allKeys() { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('ef_')) out.push(k); } } catch (e) {} return out; }
+  static clearAll() { Storage.allKeys().forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); }
   static getSRS() { return this.get('ef_srs', {}); }
   static setSRS(d) { this.set('ef_srs', d); }
   static getStats() { return this.get('ef_stats', { sessions: [], daily: {}, streak: 0, lastStudy: null, xp: 0, level: 1, hearts: 5, lastHeartRefill: Date.now() }); }
@@ -3282,8 +3307,28 @@ class Storage {
   static setAchieves(d) { this.set('ef_achieves', d); }
   static getPath() { return this.get('ef_path', {}); }
   static setPath(d) { this.set('ef_path', d); }
-  static exportAll() { return JSON.stringify({ srs: this.getSRS(), stats: this.getStats(), settings: this.getSettings(), achieves: this.getAchieves(), path: this.getPath(), version: 2, exportedAt: new Date().toISOString() }, null, 2); }
-  static importAll(json) { const d = JSON.parse(json); if (d.srs) this.setSRS(d.srs); if (d.stats) this.setStats(d.stats); if (d.settings) this.setSettings(d.settings); if (d.achieves) this.setAchieves(d.achieves); if (d.path) this.setPath(d.path); }
+  static exportAll() {
+    // Экспортируем ВСЕ пользовательские данные (словари, ошибки, экзамены…),
+    // кроме секретов и фото: ключи в файле бэкапа — лишняя поверхность атаки.
+    const extra = {};
+    Storage.allKeys().forEach(k => {
+      if (Storage.SECRET_KEYS.includes(k) || ['ef_srs', 'ef_stats', 'ef_settings', 'ef_achieves', 'ef_path'].includes(k)) return;
+      const v = Storage.get(k, null); if (v !== null) extra[k] = v;
+    });
+    return JSON.stringify({ srs: this.getSRS(), stats: this.getStats(), settings: this.getSettings(), achieves: this.getAchieves(), path: this.getPath(), extra, version: 3, exportedAt: new Date().toISOString() }, null, 2);
+  }
+  static importAll(json) {
+    const d = JSON.parse(json);
+    const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+    if (!plain(d)) throw new Error('bad backup');
+    if (d.srs !== undefined && !plain(d.srs)) throw new Error('bad srs');
+    if (d.stats !== undefined && !plain(d.stats)) throw new Error('bad stats');
+    if (d.settings !== undefined && !plain(d.settings)) throw new Error('bad settings');
+    if (d.achieves !== undefined && !plain(d.achieves)) throw new Error('bad achieves');
+    if (d.path !== undefined && !plain(d.path)) throw new Error('bad path');
+    if (d.srs) this.setSRS(d.srs); if (d.stats) this.setStats(d.stats); if (d.settings) this.setSettings(d.settings); if (d.achieves) this.setAchieves(d.achieves); if (d.path) this.setPath(d.path);
+    if (plain(d.extra)) Object.entries(d.extra).forEach(([k, v]) => { if (/^ef_[a-z0-9_]+$/.test(k) && !Storage.SECRET_KEYS.includes(k)) this.set(k, v); });
+  }
 }
 
 // ==================== SRS ====================
@@ -3445,6 +3490,7 @@ function efPronScore(said, target) {
 }
 
 class App {
+  onViewChange(fn) { (this._viewHooks || (this._viewHooks = [])).push(fn); }
   constructor() {
     this.allWords = [...ALL_WORDS];
     this.currentLevel = Storage.getSettings().level || 'all';
@@ -3485,7 +3531,7 @@ class App {
 
   showOnboarding() {
     const modal = document.getElementById('onboardingModal');
-    const steps = ['Добро пожаловать!', '370+ слов', '12 грамматических тем', 'Тест на уровень', 'Начни прямо сейчас!'];
+    const steps = ['Добро пожаловать!', '1200+ слов', '12 грамматических тем', 'Тест на уровень', 'Начни прямо сейчас!'];
     const texts = [
       'EnglishFlow Pro — твой путь от полного нуля до свободного английского.',
       'Более 370 слов с транскрипцией, произношением и примерами.',
@@ -3596,7 +3642,7 @@ class App {
     });
     document.getElementById('resetBtn').addEventListener('click', () => {
       if (confirm('Сбросить ВЕСЬ прогресс? Это необратимо!')) {
-        localStorage.removeItem('ef_srs'); localStorage.removeItem('ef_stats'); localStorage.removeItem('ef_achieves'); localStorage.removeItem('ef_path');
+        Storage.clearAll();
         location.reload();
       }
     });
@@ -3707,6 +3753,14 @@ class App {
     if (view === 'analyze') this.renderAnalyze();
     if (view === 'intensive') this.renderIntensive();
     if (view === 'dashboard') { this.renderWordOfDay(); this.renderStudyPath(); this.renderDashGreet(); this.renderQuickAccess(); }
+    // Подписчики модулей и перенос фокуса на заголовок экрана (доступность):
+    // при смене экрана скринридер/клавиатура не должны оставаться на старом контенте.
+    const hooks = [...(this._viewHooks || []), ...(window.EFViewHooks || [])];
+    hooks.forEach(fn => { try { fn(view); } catch (e) { try { console.error(e); } catch (_) {} } });
+    if (__viewChanged) {
+      const h = document.querySelector(`#view-${view} .section-title, #view-${view} h2`);
+      if (h) { if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1'); try { h.focus({ preventScroll: true }); } catch (e) {} }
+    }
   }
 
   // ========== DASHBOARD ==========
@@ -4747,7 +4801,7 @@ class App {
         <div class="formula-desc" style="margin-bottom:10px">${t.use}</div>
         <div style="margin-bottom:10px">${t.markers.map(m => `<span class="t-chip">${m}</span>`).join('')}</div>
         <div style="font-size:.8rem;color:var(--text-secondary);margin-bottom:6px;font-weight:700">Примеры — кликни, чтобы услышать:</div>
-        ${t.examples.map(ex => `<div class="t-ex" data-say="${ex.replace(/"/g, '&quot;')}" style="cursor:pointer;padding:8px 12px;border-radius:10px;margin-bottom:6px;font-size:.95rem;border:1px solid var(--border)"> ${ex}</div>`).join('')}
+        ${t.examples.map(ex => `<div class="t-ex" data-say="${ex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}" style="cursor:pointer;padding:8px 12px;border-radius:10px;margin-bottom:6px;font-size:.95rem;border:1px solid var(--border)"> ${ex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>`).join('')}
       </div>`).join('');
     c.innerHTML = `
       <div class="chart-container"><h3>📖 Как читать формулы</h3>${legend}</div>
@@ -4802,7 +4856,7 @@ class App {
         <div class="an-why" style="display:none;border-left:3px solid ${it.color};padding:10px 14px;background:var(--bg);border-radius:0 10px 10px 0;margin-top:6px">
           <span style="display:inline-block;background:${it.color};color:#fff;font-size:.72rem;font-weight:800;padding:3px 10px;border-radius:12px;margin-bottom:6px">${it.tense}</span>
           <div style="font-size:.95rem;line-height:1.6">${it.why}</div>
-          <button class="xo an-ask" data-say="${it.say.replace(/"/g, '&quot;')}" style="margin-top:10px">🤖 Спросить Flow про это предложение</button>
+          <button class="xo an-ask" data-say="${it.say.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}" style="margin-top:10px">🤖 Спросить Flow про это предложение</button>
         </div>
         <div class="an-hint" style="font-size:.78rem;color:var(--text-secondary);margin-top:8px;font-weight:600">Жми — разбор и озвучка</div>
       </div>`).join('');
@@ -4812,7 +4866,7 @@ class App {
       <div class="chart-container"><h3>📜 История вслух</h3>
         <p style="font-size:.9rem;color:var(--text-secondary);margin-bottom:12px">Продолжение истории — новые предложения. Жми на строку, чтобы услышать её, или проиграй всё сразу.</p>
         <button class="btn-primary" id="anPlayAll" style="margin-bottom:14px"><svg class="btn-svg" style="vertical-align:-4px"><use href="#i-play"/></svg> ${tt('wbListenAll')}</button>
-        ${ANALYZE_DATA.story.map(s => `<div class="t-ex" data-say="${s.replace(/"/g, '&quot;')}" style="cursor:pointer;padding:8px 12px;border-radius:10px;margin-bottom:6px;font-size:.95rem;border:1px solid var(--border)"> ${s}</div>`).join('')}
+        ${ANALYZE_DATA.story.map(s => `<div class="t-ex" data-say="${s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}" style="cursor:pointer;padding:8px 12px;border-radius:10px;margin-bottom:6px;font-size:.95rem;border:1px solid var(--border)"> ${s}</div>`).join('')}
       </div>
       <div class="chart-container"><h3>🧩 Собери предложение</h3><p style="font-size:.9rem;color:var(--text-secondary);margin-bottom:12px">Слова перепутаны. Жми по ним в правильном порядке — собери предложение.</p><div id="anScr"></div></div>
       <div class="chart-container"><h3>🎉 Знаешь ли ты?</h3>
@@ -5764,9 +5818,9 @@ function init(){
      im.onerror=()=>{URL.revokeObjectURL(url);tip('Не удалось открыть изображение','error')};
      im.onload=()=>{
        try{
-         const k=Math.min(1,1280/Math.max(im.width,im.height)),c=document.createElement('canvas');
+         const k=Math.min(1,1024/Math.max(im.width,im.height)),c=document.createElement('canvas');
          c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));
-         c.getContext('2d').drawImage(im,0,0,c.width,c.height);localStorage.setItem('ef_photo',c.toDataURL('image/jpeg',.72));
+         c.getContext('2d').drawImage(im,0,0,c.width,c.height);localStorage.setItem('ef_photo',c.toDataURL('image/jpeg',.68));
          L.bg='photo';look();draw();
        }catch(e){tip('Не удалось сохранить фото','error')}
        finally{URL.revokeObjectURL(url)}
@@ -6440,7 +6494,8 @@ window.EFTutor=(function(){
     const sec=document.createElement('section'); sec.className='view'; sec.id='view-tutor'; ref.parentNode.appendChild(sec);
     const b=document.createElement('button'); b.className='nav-link'; b.dataset.view='tutor'; b.innerHTML='<svg class="nav-svg"><use href="#i-mic"/></svg> Репетитор';
     (pron.closest('.flow-nav-row')||pron).after(b); b.addEventListener('click',()=>A.switchView('tutor'));
-    const o=A.switchView.bind(A); A.switchView=function(v){const r=o(v); if(v==='tutor'){window.EFChat?EFChat.show():menu()} else {stop(); window.EFChat&&EFChat.stop()} return r};
+    if(window.EFOnViewChange) window.EFOnViewChange(v=>{ if(v==='tutor'){window.EFChat?EFChat.show():menu()} else {stop(); window.EFChat&&EFChat.stop()} });
+    else { const o=A.switchView.bind(A); A.switchView=function(v){const r=o(v); if(v==='tutor'){window.EFChat?EFChat.show():menu()} else {stop(); window.EFChat&&EFChat.stop()} return r}; }
     return true;
   }
   const t0=Date.now(), hook=setInterval(()=>{
@@ -6496,7 +6551,18 @@ body.tu-on #up{display:none!important}
 /* Optional owner configuration: URL of an AI proxy (see ai-proxy-worker.js). */
 /* Owner setup: paste the deployed workers.dev URL here, or open the site with
    ?ai=<url> once (it is remembered), or set localStorage 'ef_proxy_url'. */
-window.EF_AI_PROXY=window.EF_AI_PROXY||''; try{ const u=new URLSearchParams(location.search).get('ai'); if(u){window.EF_AI_PROXY=u; try{Storage.set('ef_proxy_url',u)}catch(e){}} else { const s=Storage.get('ef_proxy_url',''); if(s) window.EF_AI_PROXY=s } }catch(e){}
+window.EF_AI_PROXY=window.EF_AI_PROXY||''; try{
+  const validProxy=u=>{ try{ const x=new URL(u); return x.protocol==='https:' && !x.username && !x.password; }catch(e){ return false } };
+  const u=new URLSearchParams(location.search).get('ai');
+  if(u && validProxy(u)){
+    const prev=Storage.get('ef_proxy_url','');
+    // Чужая ссылка не должна молча и навсегда переопределять адрес сервиса:
+    // сохраняем только после явного подтверждения пользователя.
+    if(prev===u || confirm('Использовать внешний сервис ИИ '+new URL(u).host+'? Твои сообщения репетитору будут уходить на этот адрес.')){
+      window.EF_AI_PROXY=u; try{Storage.set('ef_proxy_url',u)}catch(e){}
+    }
+  } else { const s=Storage.get('ef_proxy_url',''); if(s && validProxy(s)) window.EF_AI_PROXY=s; }
+}catch(e){}
 window.EFChat=(function(){
   const KEY='ef_ai_key', MODELS=['gemini-flash-latest','gemini-flash-lite-latest'];
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -6645,7 +6711,7 @@ window.EFChat=(function(){
     throw last||{code:'puter'};
   }
   async function callProxy(list,sys,signal){
-    const r=await fetch(window.EF_AI_PROXY,{method:'POST',headers:{'Content-Type':'application/json'},signal,body:JSON.stringify({system:sys,messages:list})});
+    const r=await fetch(window.EF_AI_PROXY,{method:'POST',headers:{'Content-Type':'application/json',...(window.EF_PROXY_TOKEN?{'x-ef-token':window.EF_PROXY_TOKEN}:{})},signal,body:JSON.stringify({system:sys,messages:list})});
     if(!r.ok) throw {code:r.status}; const j=await r.json();
     if(typeof j.text!=='string'||!j.text.trim()) throw {code:'empty'};
     return j.text.trim();
@@ -6769,7 +6835,7 @@ window.EFChat=(function(){
   async function choose(p){
     if(p==='local'){cancelTurn();setProv('local');setup=false;renderChat();return}
     if(p==='gemini'){ $('aiKeyBox').style.display='flex'; $('aiKey').focus(); return }
-    if(p==='custom'){ const b=$('aiCustBox'); try{ if(!$('aiCustRelay').value)$('aiCustRelay').value=Storage.get('ef_custom_relay','')||'https://14kcqoubvy-8091.hosted.obvious.ai'; if(!$('aiCustModel').value)$('aiCustModel').value=Storage.get('ef_custom_model','gpt-6.1-sol')||'gpt-6.1-sol'; if(!$('aiCustKey').value)$('aiCustKey').value=Storage.get(CKEY,'') }catch(e){} b.style.display='flex'; $('aiCustKey').focus(); return }
+    if(p==='custom'){ const b=$('aiCustBox'); try{ if(!$('aiCustRelay').value)$('aiCustRelay').value=Storage.get('ef_custom_relay','')||''; if(!$('aiCustModel').value)$('aiCustModel').value=Storage.get('ef_custom_model','gpt-6.1-sol')||'gpt-6.1-sol'; if(!$('aiCustKey').value)$('aiCustKey').value=Storage.get(CKEY,'') }catch(e){} b.style.display='flex'; $('aiCustKey').focus(); return }
     const st=$('aiKeySt'), buttons=Array.from(document.querySelectorAll('.ai-opt'));
     buttons.forEach(b=>b.disabled=true);
     st.textContent=p==='puter'?'Открываю вход в Puter…':'Проверяю подключение…';
@@ -7039,9 +7105,10 @@ body.tb-off .top-bar{display:none!important}
 (function(){
   const ON=['dashboard','flashcards','quiz','list','wordbox','review'];
   const apply=v=>document.body.classList.toggle('tb-off',!ON.includes(v));
-  const t0=Date.now(), h=setInterval(()=>{const A=window.__app; if(A&&A.switchView&&window.__og){clearInterval(h);
-    const cur=document.querySelector('section.view.active'); apply(cur?cur.id.replace('view-',''):'dashboard');
-    const o=A.switchView.bind(A); A.switchView=function(v){const r=o(v); apply(v); return r}} else if(Date.now()-t0>10000) clearInterval(h)},120);
+  const cur=document.querySelector('section.view.active'); apply(cur?cur.id.replace('view-',''):'dashboard');
+  if(window.EFOnViewChange) window.EFOnViewChange(apply);
+  else { const t0=Date.now(), h=setInterval(()=>{const A=window.__app; if(A&&A.switchView&&window.__og){clearInterval(h);
+    const o=A.switchView.bind(A); A.switchView=function(v){const r=o(v); apply(v); return r}} else if(Date.now()-t0>10000) clearInterval(h)},120); }
 })();
 </script>
 <style>.ai-go{display:inline-block;margin:8px 6px 0 0;padding:8px 14px;border-radius:999px;border:1px solid var(--accent);background:var(--bg);color:var(--accent);font-weight:700;font-size:.85rem;cursor:pointer}</style><style>
@@ -7274,8 +7341,8 @@ body{padding-bottom:env(safe-area-inset-bottom,0px)}
       }
       show();
     }
-    var sv=a.switchView.bind(a);
-    a.switchView=function(v){ var r=sv(v); if(v==='mistakes') render(); return r; };
+    if(window.EFOnViewChange) window.EFOnViewChange(function(v){ if(v==='mistakes') render(); });
+    else { var sv=a.switchView.bind(a); a.switchView=function(v){ var r=sv(v); if(v==='mistakes') render(); return r; }; }
     upd();
     try{ if(Storage.get('ef_last',null)==='mistakes') a.switchView('mistakes'); }catch(e){}
   }

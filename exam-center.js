@@ -102,6 +102,22 @@ window.EFExam = (function () {
     if (!m) throw { code: 'empty' };
     return JSON.parse(m[0]);
   }
+  // ИИ может вернуть мусор, строку вместо числа или band вне шкалы: приводим
+  // к числу 1..9 с шагом .5, а отсутствующие критерии считаем ошибкой ответа.
+  function bandVal(x) {
+    const n = typeof x === 'string' ? parseFloat(x.replace(',', '.')) : Number(x);
+    if (!Number.isFinite(n)) return null;
+    return Math.min(9, Math.max(1, Math.round(n * 2) / 2));
+  }
+  function requireBands(j, keys) {
+    const out = {};
+    for (const k of keys) { const v = bandVal(j && j[k]); if (v == null) throw { code: 'empty' }; out[k] = v; }
+    if (j.band == null) j.band = Math.round(keys.reduce((a, k) => a + out[k], 0) / keys.length * 2) / 2;
+    else { const b = bandVal(j.band); if (b == null) throw { code: 'empty' }; j.band = b; }
+    if (!Array.isArray(j.advice)) j.advice = [];
+    if (!Array.isArray(j.examples)) j.examples = [];
+    return out;
+  }
 
   /* ---- История попыток ---- */
   function loadHistory() { try { const h = Storage.get(HKEY, []); return Array.isArray(h) ? h : []; } catch (e) { return []; } }
@@ -199,14 +215,13 @@ window.EFExam = (function () {
     (anchor && (anchor.closest('.flow-nav-row') || anchor).after ? (anchor.closest('.flow-nav-row') || anchor) : nl.lastElementChild).after(b);
     b.addEventListener('click', () => app.switchView('exam'));
 
-    const orig = app.switchView.bind(app);
-    app.switchView = function (v) {
-      const r = orig(v);
-      if (v === 'exam') show();
-      else if (window.EFExam) window.EFExam.stop();
-      return r;
-    };
-    unWrap = () => { app.switchView = orig; };
+    const onView = v => { if (v === 'exam') show(); else if (window.EFExam) window.EFExam.stop(); };
+    if (typeof app.onViewChange === 'function') { app.onViewChange(onView); unWrap = () => {}; }
+    else {
+      const orig = app.switchView.bind(app);
+      app.switchView = function (v) { const r = orig(v); onView(v); return r; };
+      unWrap = () => { app.switchView = orig; };
+    }
     return true;
   }
 
@@ -363,13 +378,35 @@ window.EFExam = (function () {
     else finishListening(false);
   }
 
+  // Вопросы, оставшиеся без ответа (таймер истёк посреди части), тоже попадают
+  // в разбор как неверные — иначе total и band считаются по неполной шкале.
+  function padUnanswered(answers, total) {
+    const out = answers.slice();
+    while (out.length < total) out.push({ q: 'Вопрос ' + (out.length + 1), your: '', correct: '', why: '', ok: false });
+    return out;
+  }
   function finishListening(auto) {
     if (!listen) return;
     stopTimer();
-    const raw = listen.answers.filter(a => a.ok).length;
-    const res = { raw, total: listen.answers.length, band: bandFromRaw(raw, 'listening'), answers: listen.answers, auto };
+    // Таймер мог истечь посреди части: сначала собираем то, что на экране.
+    if (auto && !listen.done) { try { collectPartSilent(); } catch (e) {} }
+    const totalQ = listen.variant.parts.reduce((n, p) => n + p.groups.reduce((m, g) => m + g.questions.length, 0), 0);
+    const answers = padUnanswered(listen.answers, totalQ);
+    const raw = answers.filter(a => a.ok).length;
+    const res = { raw, total: totalQ, band: bandFromRaw(raw, 'listening'), answers, auto };
     listen = null;
     sectionDone({ kind: 'listening', name: 'Listening', ...res });
+  }
+  // collectPart без перехода к следующей части (для истечения таймера).
+  function collectPartSilent() {
+    const v = $('view-exam'); if (!v || !listen) return;
+    const p = listen.variant.parts[listen.part];
+    let offset = p.no === 1 ? 0 : p.no === 2 ? 10 : p.no === 3 ? 20 : 30;
+    p.groups.forEach(g => {
+      listen.answers = listen.answers.concat(g.type === 'mc' ? collectMC(v, g, offset) : collectGaps(v, g, offset));
+      offset += g.questions.length;
+    });
+    listen.done = true;
   }
 
   /* ================= READING ================= */
@@ -486,33 +523,41 @@ window.EFExam = (function () {
       if (draft.t1) { $('exT1').value = draft.t1; $('exW1').textContent = (draft.t1.match(/\S+/g) || []).length + ' слов'; }
       if (draft.t2) { $('exT2').value = draft.t2; $('exW2').textContent = (draft.t2.match(/\S+/g) || []).length + ' слов'; }
     }
-    startTimer(LIMIT.writing, () => finishWriting());
-    $('exWdone').onclick = () => finishWriting();
+    startTimer(LIMIT.writing, () => finishWriting(true));
+    $('exWdone').onclick = () => finishWriting(false);
   }
 
   const W_CRIT = 'You are an IELTS Writing examiner (Academic). Evaluate the essay against the official criteria. Reply ONLY with JSON, no other text: {"ta": band 1-9 (Task Achievement for task 1 / Task Response for task 2), "cc": band 1-9 (Coherence and Cohesion), "lr": band 1-9 (Lexical Resource), "gra": band 1-9 (Grammatical Range and Accuracy), "band": overall band 1-9 (average, rounded to nearest .5), "advice": [3 short advice strings in Russian with English examples]}. Bands may use .5 steps. Be realistic, not generous.';
   async function evalTask(kind, prompt, text) {
     const user = 'Task (' + kind + '):\n' + prompt + '\n\nCandidate answer:\n' + text;
     const j = parseJSON(await askShared(W_CRIT, user, { maxTokens: 900, temperature: 0.4 }));
+    const b = requireBands(j, ['ta', 'cc', 'lr', 'gra']);
     return {
       criteria: [
-        { name: 'Task ' + (kind === 'Task 1' ? 'Achievement' : 'Response'), score: j.ta },
-        { name: 'Coherence & Cohesion', score: j.cc },
-        { name: 'Lexical Resource', score: j.lr },
-        { name: 'Grammar', score: j.gra }
+        { name: 'Task ' + (kind === 'Task 1' ? 'Achievement' : 'Response'), score: b.ta },
+        { name: 'Coherence & Cohesion', score: b.cc },
+        { name: 'Lexical Resource', score: b.lr },
+        { name: 'Grammar', score: b.gra }
       ],
-      band: j.band, advice: j.advice || []
+      band: j.band, advice: j.advice
     };
   }
 
-  async function finishWriting() {
+  async function finishWriting(auto) {
     stopTimer();
     const t1 = $('exT1') ? $('exT1').value.trim() : '';
     const t2 = $('exT2') ? $('exT2').value.trim() : '';
     if (run) run._drafts = { t1, t2 }; // черновик переживёт «Вернуться к тексту» после ошибки ИИ
     const w = EXAM_WRITING[run.variant];
     const v = $('view-exam');
-    if (!t1 && !t2) { const n = $('exWnote'); if (n) n.textContent = 'Нужен хотя бы один ответ, чтобы сдать Writing.'; return; }
+    if (!t1 && !t2) {
+      // Время вышло и текста нет: закрываем секцию без оценки, а не оставляем
+      // экран с мёртвым таймером. Ручная сдача пустого — просто подсказка.
+      if (auto) { sectionDone({ kind: 'writing', name: 'Writing', band: null, tasks: [] }); return; }
+      const n = $('exWnote'); if (n) n.textContent = 'Нужен хотя бы один ответ, чтобы сдать Writing.';
+      startTimer(LIMIT.writing, () => finishWriting(true));
+      return;
+    }
     if (!hasAI()) {
       v.innerHTML = '<div class="ex-center">' + owl('idle') + '<div class="ex-say">Проверка Writing требует ИИ. Подключи его в репетиторе — бесплатный ключ Gemini или свой OpenAI-ключ (кнопка настроек источника ИИ в чате).</div>'
         + '<button class="btn-primary" id="exWtutor">Открыть репетитора</button><button class="btn-ghost" id="exWskip" style="margin-top:10px">Завершить без ИИ-оценки</button></div>';
@@ -562,7 +607,8 @@ window.EFExam = (function () {
       $('exStutor').onclick = () => app.switchView('tutor');
       $('exSskip').onclick = () => sectionDone({ kind: 'speaking', name: 'Speaking', band: null, feedback: null });
     }
-    startTimer(LIMIT.speaking, () => finishSpeaking());
+    // Таймер НЕ запускаем здесь: отсчёт идёт с начала разговора (startSpeaking),
+    // иначе истёкший на экране-приглашении таймер уводил полный экзамен в тупик.
   }
 
   let sRec = null, sStream = null, sCtx = null, sAn = null, sRaf = 0;
@@ -580,6 +626,7 @@ window.EFExam = (function () {
     const card = S_TOPICS[Math.floor(Math.random() * S_TOPICS.length)];
     speak = { alive: true, phase: 1, turns: 0, acc: '', log: [], card, SR };
     paintSpeakChat();
+    startTimer(LIMIT.speaking, () => finishSpeaking());
     examinerTurn('The exam begins. Greet the candidate briefly and ask your first Part 1 question.');
   }
 
@@ -726,7 +773,7 @@ window.EFExam = (function () {
   const SP_CRIT = 'You are an IELTS Speaking examiner writing the final assessment. Based on the transcript, evaluate: Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy, Pronunciation (note: transcript comes from speech-to-text, so pronunciation is an estimate). Reply ONLY with JSON: {"fluency": band 1-9, "lex": band 1-9, "gram": band 1-9, "pron": band 1-9, "band": overall band 1-9 (nearest .5), "examples": [2-4 short quotes from the candidate\'s answers], "advice": [3 short advice strings in Russian]}. Be realistic.';
   async function finishSpeaking() {
     stopTimer();
-    if (!speak) return;
+    if (!speak) { if (run) sectionDone({ kind: 'speaking', name: 'Speaking', band: null, feedback: null }); return; }
     const sp = speak; stopSpeak(true); speak = null;
     const transcript = sp.log.map(x => (x.role === 'ex' ? 'Examiner: ' : 'Candidate: ') + x.text).join('\n');
     if (!hasAI()) {
@@ -737,15 +784,16 @@ window.EFExam = (function () {
     v.innerHTML = '<div class="ex-center">' + owl('announce') + '<div class="ex-say">Экзаменатор готовит разбор ответов…</div><div class="ex-loading"></div></div>';
     try {
       const j = parseJSON(await askShared(SP_CRIT, 'Transcript:\n' + transcript, { maxTokens: 900, temperature: 0.4 }));
+      const b = requireBands(j, ['fluency', 'lex', 'gram', 'pron']);
       sectionDone({
         kind: 'speaking', name: 'Speaking', band: j.band,
         criteria: [
-          { name: 'Fluency & Coherence', score: j.fluency },
-          { name: 'Lexical Resource', score: j.lex },
-          { name: 'Grammar', score: j.gram },
-          { name: 'Pronunciation (оценка по тексту)', score: j.pron }
+          { name: 'Fluency & Coherence', score: b.fluency },
+          { name: 'Lexical Resource', score: b.lex },
+          { name: 'Grammar', score: b.gram },
+          { name: 'Pronunciation (оценка по тексту)', score: b.pron }
         ],
-        examples: j.examples || [], advice: j.advice || [], transcript
+        examples: j.examples, advice: j.advice, transcript
       });
     } catch (e) {
       v.innerHTML = '<div class="ex-center">' + owl('alert') + '<div class="ex-say">' + esc(friendly(e)) + '</div>'
