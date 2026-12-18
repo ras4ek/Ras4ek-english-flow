@@ -39,13 +39,20 @@ async function collectStream(r) {
       if (!line.startsWith('data:')) continue;
       const d = line.slice(5).trim();
       if (!d || d === '[DONE]') continue;
-      try { const e = JSON.parse(d); if (e.type === 'response.output_text.delta' && e.delta) out += e.delta; } catch (_) {}
+      try {
+        const e = JSON.parse(d);
+        if (e.type === 'response.output_text.delta' && e.delta) out += e.delta;
+        else if (e.type === 'response.output_text.done' && e.text && !out) out = e.text;
+        else if (e.type === 'response.completed' && e.response && !out) {
+          for (const item of e.response.output || []) for (const c of item.content || []) if (c.type === 'output_text' && c.text) out += c.text;
+        }
+      } catch (_) {}
     }
   }
   return out.trim();
 }
 
-http.createServer(async (req, res) => {
+async function handler(req, res) {
   const { ok, headers: corsHeaders } = cors(req.headers.origin || '');
   if (req.method === 'OPTIONS') { res.writeHead(204, corsHeaders); return res.end(); }
   if (req.method === 'GET') { res.writeHead(200, corsHeaders); return res.end('custom-ai relay: ok'); }
@@ -63,7 +70,7 @@ http.createServer(async (req, res) => {
   const system = String(body.system || '').slice(0, 2000);
   if (system) payload.instructions = system;
   try {
-    const r = await fetch(UPSTREAM, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': auth }, body: JSON.stringify(payload) });
+    const r = await fetch(UPSTREAM, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': auth }, body: JSON.stringify(payload), signal: AbortSignal.timeout(Number(process.env.RELAY_TIMEOUT_MS || 60000)) });
     if (!r.ok) {
       const t = await r.text().catch(() => '');
       res.writeHead(r.status === 429 ? 429 : r.status >= 400 && r.status < 500 ? r.status : 502, { ...corsHeaders, 'Content-Type': 'application/json' });
@@ -76,4 +83,9 @@ http.createServer(async (req, res) => {
     res.writeHead(502, { ...corsHeaders, 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'relay', message: String((e && e.message) || e) }));
   }
-}).listen(PORT, () => console.log('custom-ai relay listening on ' + PORT));
+}
+
+if (require.main === module) {
+  http.createServer(handler).listen(PORT, () => console.log('custom-ai relay listening on ' + PORT));
+}
+module.exports = { collectStream, cors, readBody, handler };
